@@ -122,6 +122,7 @@ export function SuperDocWritingEditor({
     engine: volume.documentEngine,
   });
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [superdocInstance, setSuperdocInstance] = useState<SuperDocInstance | null>(null);
@@ -181,7 +182,7 @@ export function SuperDocWritingEditor({
   const saveSessionState = useCallback(async () => {
     const instance = editorRef.current?.getInstance();
     const shell = shellRef.current;
-    if (!instance || !shell) return;
+    if (!instance || !shell || !shell.getClientRects().length) return;
     const scrollContainer = findEditorScrollContainer(shell, scrollContainerRef.current);
     scrollContainerRef.current = scrollContainer;
     const selection = instance.ui.selection.current()?.selectionTarget ?? lastSelectionTargetRef.current;
@@ -198,7 +199,7 @@ export function SuperDocWritingEditor({
       id: `${projectId}:${volume.id}`,
       updatedAt: new Date().toISOString(),
     };
-    await persistWritingSession(state);
+    await persistWritingSession(state).catch(() => onErrorRef.current("Position non enregistrée sur cet appareil."));
   }, [projectId, volume.id]);
 
   const scheduleSessionStateSave = useCallback(() => {
@@ -211,9 +212,10 @@ export function SuperDocWritingEditor({
 
   const capture = useCallback(async () => {
     const instance = editorRef.current?.getInstance();
-    if (!instance) return;
+    if (!instance) throw new Error("Éditeur indisponible.");
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     setSaving(true);
-    captureQueueRef.current = captureQueueRef.current.then(async () => {
+    const operation = captureQueueRef.current.then(async () => {
       const blob = await instance.export({ exportType: ["docx"], triggerDownload: false });
       const rawHtml = await Promise.resolve(instance.activeEditor?.getHTML?.());
       const html = normalizeEditorHtml(rawHtml);
@@ -224,7 +226,9 @@ export function SuperDocWritingEditor({
         (docxText) => docxText.trim() ? docxText : fallbackText,
         () => fallbackText,
       );
-      const pageCount = getSuperDocPageCount(instance, shellRef.current);
+      const pageCount = shellRef.current?.getClientRects().length
+        ? getSuperDocPageCount(instance, shellRef.current)
+        : lastMetadataRef.current.pageCount;
       const outline = await extractDocxOutline(blob).catch(() => volume.documentOutline);
       const serializedOutline = JSON.stringify(outline);
       latestTextRef.current = text;
@@ -238,17 +242,22 @@ export function SuperDocWritingEditor({
         lastMetadataRef.current = { text, html, pageCount, outline: serializedOutline, engine: "superdoc" };
         onSnapshot({ text, html, pageCount, outline });
       }
+      setFailed(false);
       setSaved(true);
       window.setTimeout(() => setSaved(false), 1_500);
     }).catch((error) => {
+      setFailed(true);
       onError(error instanceof Error ? error.message : "Le document n’a pas pu être enregistré localement.");
+      throw error;
     }).finally(() => setSaving(false));
-    await captureQueueRef.current;
+    // A caller awaiting a flush must see the failure, but the next save can retry.
+    captureQueueRef.current = operation.catch(() => undefined);
+    await operation;
   }, [onError, onSnapshot, projectId, volume.documentOutline, volume.id, volume.title]);
 
   const scheduleCapture = useCallback(() => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = window.setTimeout(() => void capture(), 900);
+    saveTimerRef.current = window.setTimeout(() => void capture().catch(() => undefined), 900);
   }, [capture]);
 
   const printEditor = useCallback((documentTitle: string) => {
@@ -330,10 +339,7 @@ export function SuperDocWritingEditor({
 
   useEffect(() => {
     if (!ready) return;
-    if (!active) {
-      void saveSessionState();
-      return;
-    }
+    if (!active) return;
     const state = sessionStateRef.current;
     if (!state) return;
     if (sessionRestoreFrameRef.current) window.cancelAnimationFrame(sessionRestoreFrameRef.current);
@@ -371,6 +377,11 @@ export function SuperDocWritingEditor({
     if (!ready) return;
     return registerActiveWritingDocument(volume.id, {
       flush: capture,
+      metadata: () => {
+        const { text, html, pageCount, outline, engine } = lastMetadataRef.current;
+        return { documentText: text, documentHtml: html, documentPageCount: pageCount,
+          documentOutline: JSON.parse(outline), documentEngine: engine };
+      },
       saveSessionState,
       exportDocx: async () => {
         const instance = editorRef.current?.getInstance();
@@ -400,7 +411,7 @@ export function SuperDocWritingEditor({
         const updated = await applyDocxFooter(blob, type, text, format, pageCount);
         await Promise.resolve(instance.ui.document.replaceFile(updated));
         await persistWritingDocument(projectId, volume.id, volume.title, updated);
-        window.setTimeout(() => void capture(), 120);
+        window.setTimeout(() => void capture().catch(() => undefined), 120);
       },
       applyPageFormat: async (format) => {
         const instance = editorRef.current?.getInstance();
@@ -409,7 +420,7 @@ export function SuperDocWritingEditor({
         const updated = await applyDocxPageFormat(blob, format);
         await Promise.resolve(instance.ui.document.replaceFile(updated));
         await persistWritingDocument(projectId, volume.id, volume.title, updated);
-        window.setTimeout(() => void capture(), 160);
+        window.setTimeout(() => void capture().catch(() => undefined), 160);
       },
       applyLanguage: async (language: WritingLanguage, scope) => {
         const instance = editorRef.current?.getInstance();
@@ -432,7 +443,7 @@ export function SuperDocWritingEditor({
         const updated = await applyDocxLanguage(blob, language);
         await Promise.resolve(instance.ui.document.replaceFile(updated));
         await persistWritingDocument(projectId, volume.id, volume.title, updated);
-        window.setTimeout(() => void capture(), 160);
+        window.setTimeout(() => void capture().catch(() => undefined), 160);
       },
     });
   }, [capture, printEditor, projectId, ready, saveSessionState, volume.documentDrawings, volume.id, volume.pageFormat, volume.title]);
@@ -451,7 +462,7 @@ export function SuperDocWritingEditor({
   }, [proofingController, ready, settings.personalDictionary, volume.documentLanguage, volume.spellcheckEnabled]);
 
   useEffect(() => {
-    if (!ready || !navigationTarget?.text) return;
+    if (!ready || !navigationTarget?.text || shellRef.current?.dataset.sessionActive !== "true") return;
     const instance = editorRef.current?.getInstance();
     instance?.focus();
     instance?.ui.search.find(navigationTarget.text, { caseSensitive: false });
@@ -647,6 +658,7 @@ export function SuperDocWritingEditor({
 
     let restoreFocusFrame = 0;
     const restoreFocusAfterStyle = (event: MouseEvent) => {
+      if (shell?.dataset.sessionActive !== "true") return;
       if (!(event.target instanceof Element) || !event.target.closest(".toolbar-dropdown-menu--render-only .style-name")) return;
       const target = lastSelectionTargetRef.current;
       if (!target) return;
@@ -768,6 +780,7 @@ export function SuperDocWritingEditor({
     >
       <div className="superdoc-writing-status pointer-events-none absolute bottom-3 right-4 z-30 rounded-full border border-white/10 bg-[#17151d]/95 px-2.5 py-1 text-[11px] font-medium text-[#aaa4b4] shadow-lg backdrop-blur">
         {!ready ? <span className="flex items-center gap-1.5"><LoaderCircle className="size-3 animate-spin" /> Ouverture du DOCX…</span>
+          : failed ? <span role="alert" className="text-red-300">Échec de l’enregistrement · réessayez avec Sauvegarder</span>
           : saving ? <span className="flex items-center gap-1.5"><Save className="size-3" /> Enregistrement local…</span>
             : saved ? <span className="flex items-center gap-1.5 text-[#28754b]"><Check className="size-3" /> Enregistré localement</span>
               : <span>DOCX local</span>}
@@ -778,6 +791,7 @@ export function SuperDocWritingEditor({
         documentMode="editing"
         role="editor"
         user={{ id: "studio-local-author", name: "Auteur du Studio" }}
+        telemetry={{ enabled: false }}
         contained
         measurementUnit="cm"
         zoom={{ initial: 90, mode: "manual" }}
@@ -793,8 +807,8 @@ export function SuperDocWritingEditor({
           setReady(true);
           // Fixed zoom plus toolbar overflow avoids the continuous resize loop.
           superdoc.ui.zoom.set(90);
-          window.setTimeout(() => void capture(), 120);
-          window.setTimeout(() => void capture(), 800);
+          window.setTimeout(() => void capture().catch(() => undefined), 120);
+          window.setTimeout(() => void capture().catch(() => undefined), 800);
         }}
         onEditorUpdate={scheduleCapture}
         onContentError={() => onError("SuperDoc n’a pas pu lire le contenu de ce DOCX.")}

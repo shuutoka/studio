@@ -394,6 +394,7 @@ export function normalizeSettings(value: unknown): StudioSettings {
   const input = value as Partial<StudioSettings>;
   const validStandardIds = new Set<string>(STANDARD_FONTS.map((font) => font.id));
   const settingsVersion = Number(input.schemaVersion ?? 0);
+  if (settingsVersion > 9) throw new Error("Version de paramètres incompatible.");
   const enabledStandardFonts = Array.isArray(input.enabledStandardFonts)
     ? input.enabledStandardFonts.filter((id): id is string => typeof id === "string" && validStandardIds.has(id))
     : defaults.enabledStandardFonts;
@@ -685,41 +686,6 @@ export function createBlankProject(name: string, projectType: ProjectType = "man
   };
 }
 
-export function createDemoProject(): StudioProject {
-  const project = createBlankProject("Enfer Fatal", "manga");
-  project.id = "project-demo-enfer-fatal";
-  project.description = "Projet de démonstration. Explorez le Studio, puis créez votre propre projet depuis l’accueil.";
-  project.status = "draft";
-  project.targetPages = 24;
-  project.revision = 1;
-  project.savedRevision = 1;
-  project.volumes[0].id = "volume-demo-1";
-  project.volumes[0].chapters[0].id = "chapter-demo-1";
-  project.volumes[0].chapters[0].title = "Chapitre 1 — Une journée ordinaire en enfer";
-  project.volumes[0].chapters[0].pages = [
-    {
-      ...createEmptyPage(1), id: "page-demo-1",
-      content: "<h2>Ouverture</h2><p><strong>Plan général :</strong> les tours infernales dominent la ville sous un ciel rougeoyant.</p><p><em>Narration :</em> Même l’Enfer a besoin d’une bonne direction.</p>",
-    },
-    {
-      ...createEmptyPage(2), id: "page-demo-2", status: "done",
-      content: "<p>Lucy traverse les bureaux, un café à la main. Les employés s’écartent sur son passage.</p><p><strong>Lucy :</strong> Le rapport des âmes, sur mon bureau avant midi.</p>",
-    },
-  ];
-  project.characters = [{
-    ...createEmptyCharacter("Lucy"), id: "character-demo-lucy",
-    role: "Protagoniste — CEO des Enfers", species: "Démone",
-    tags: ["protagoniste", "enfer", "direction"],
-    description: "Démone charismatique et redoutablement organisée. Elle voyage entre les mondes tout en dirigeant l’Enfer.",
-  }];
-  project.notes = [{ id: "note-demo-tone", title: "Ton général", content: "Comédie surnaturelle, aventure et contraste entre l’administration infernale et les voyages intermondes." }];
-  project.goals = [
-    { id: "goal-demo-1", title: "Définir l’ouverture du chapitre", description: "Valider la scène d’introduction et son rythme.", status: "doing" },
-    { id: "goal-demo-2", title: "Finaliser la fiche de Lucy", description: "Compléter ses objectifs et ses relations.", status: "todo" },
-  ];
-  return project;
-}
-
 function normalizePage(value: Partial<StudioPage>, index: number): StudioPage {
   return {
     ...createEmptyPage(index + 1),
@@ -846,6 +812,7 @@ function normalizeBoard(value: Partial<StudioBoard>, index: number): StudioBoard
 export function normalizeProject(value: unknown): StudioProject {
   if (!value || typeof value !== "object") throw new Error("Le projet est invalide.");
   const input = value as Partial<StudioProject>;
+  if (Number(input.schemaVersion) > 13) throw new Error("Version de projet incompatible.");
   if (typeof input.id !== "string" || typeof input.name !== "string") {
     throw new Error("Le fichier ne contient pas un projet Enfer Fatal Studio valide.");
   }

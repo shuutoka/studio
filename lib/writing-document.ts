@@ -1,5 +1,5 @@
 import { loadMedia, persistMedia } from "@/lib/studio-db";
-import { createProjectWritingDocx } from "@/lib/writing-export";
+import { createProjectWritingDocx } from "@/lib/migrations/legacy-html-docx";
 import { writingDocumentMediaId } from "@/lib/writing-document-id";
 import type { StudioProject } from "@/lib/studio";
 
@@ -11,6 +11,9 @@ export async function loadOrCreateWritingDocument(project: StudioProject, volume
 
   const volume = project.volumes.find((candidate) => candidate.id === volumeId);
   if (!volume) throw new Error("Le volume demandé est introuvable.");
+  if (volume.documentEngine === "superdoc" && (volume.documentText || volume.documentHtml || volume.documentPageCount > 1)) {
+    throw new Error("DOCX introuvable. Restaurez une copie complète avant de continuer.");
+  }
   const blob = createProjectWritingDocx(project, volumeId);
   await persistWritingDocument(project.id, volumeId, volume.title, blob);
   return blob;

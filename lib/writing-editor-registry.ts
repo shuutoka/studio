@@ -1,7 +1,8 @@
-import type { FooterFormat, FooterType, PageFormat, WritingLanguage } from "@/lib/studio";
+import type { FooterFormat, FooterType, PageFormat, StudioVolume, WritingLanguage } from "@/lib/studio";
 
 export type ActiveWritingDocument = {
   flush: () => Promise<void>;
+  metadata: () => Pick<StudioVolume, 'documentText' | 'documentHtml' | 'documentPageCount' | 'documentOutline' | 'documentEngine'>;
   saveSessionState: () => Promise<void>;
   exportDocx: () => Promise<Blob>;
   getText: () => string;
@@ -30,7 +31,9 @@ export function getActiveWritingDocument(volumeId: string) {
 }
 
 export async function flushOpenWritingDocuments() {
-  await Promise.all([...activeDocuments.values()].map((document) => document.flush()));
+  const entries = [...activeDocuments.entries()];
+  await Promise.all(entries.map(([, document]) => document.flush()));
+  return new Map(entries.map(([id, document]) => [id, document.metadata()]));
 }
 
 export async function saveOpenWritingDocumentSessions() {

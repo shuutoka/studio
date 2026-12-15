@@ -1,11 +1,11 @@
-const CACHE_NAME = "enfer-fatal-studio-writing-sessions-2026-10";
+const CACHE_NAME = "enfer-fatal-studio-renaissance-0.2.0";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("enfer-fatal-studio-") && key !== CACHE_NAME).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

@@ -41,7 +41,7 @@ import {
 } from "@/lib/writing-editor-registry";
 import {
   deleteMedia, deleteStoredProject, loadProjects, loadSettings, persistMedia,
-  persistProjects, persistSettings, replaceLocalStudio,
+  persistWorkspace, replaceLocalStudio,
 } from "@/lib/studio-db";
 import {
   createBlankProject, createDefaultSettings, createId, PROJECT_TYPE_LABELS,
@@ -105,7 +105,7 @@ export function StudioAppV3() {
   useEffect(() => {
     if (!loaded) return;
     const timer = window.setTimeout(() => {
-      Promise.all([persistProjects(projects), persistSettings(settings)]).catch(() =>
+      persistWorkspace(projects, settings).catch(() =>
         toast.error("La copie locale de secours n’a pas pu être actualisée."),
       );
     }, 350);
@@ -170,8 +170,15 @@ export function StudioAppV3() {
     const projectRevisions = new Map(projects.map((project) => [project.id, project.revision]));
     const settingsRevision = settings.revision;
     try {
-      await flushOpenWritingDocuments();
-      await downloadStudioBackup(projects, settings);
+      const snapshots = await flushOpenWritingDocuments();
+      const exported = projects.map(project => ({
+        ...project,
+        volumes: project.volumes.map(volume => {
+          const snapshot = snapshots.get(volume.id);
+          return snapshot ? { ...volume, ...snapshot } : volume;
+        }),
+      }));
+      await downloadStudioBackup(exported, settings);
       setProjects((current) => current.map((project) => ({
         ...project,
         savedRevision: Math.max(project.savedRevision, projectRevisions.get(project.id) ?? 0),
@@ -180,7 +187,7 @@ export function StudioAppV3() {
         ...current,
         savedRevision: Math.max(current.savedRevision, settingsRevision),
       }));
-      toast.success(`${projects.length} projet${projects.length > 1 ? "s" : ""} sauvegardé${projects.length > 1 ? "s" : ""} dans un seul fichier.`);
+      toast.success("Téléchargement demandé. Vérifiez le fichier dans vos téléchargements.");
     } catch {
       toast.error("La sauvegarde globale n’a pas pu être créée.");
     }
@@ -192,7 +199,7 @@ export function StudioAppV3() {
       if (matchesShortcut(event, settings.shortcuts.save)) {
         event.preventDefault();
         void saveAll();
-      } else if (matchesShortcut(event, settings.shortcuts.focus) && activeProject && section === "writing") {
+      } else if (matchesShortcut(event, settings.shortcuts.focus) && projectOpen && activeProject && section === "writing") {
         event.preventDefault();
         setFocusMode((current) => !current);
       } else if (event.key === "Escape" && focusMode) {
@@ -201,9 +208,24 @@ export function StudioAppV3() {
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [activeProject, focusMode, saveAll, section, settings.shortcuts.focus, settings.shortcuts.save]);
+  }, [activeProject, projectOpen, focusMode, saveAll, section, settings.shortcuts.focus, settings.shortcuts.save]);
 
-  function startEmpty() {
+  async function startEmpty() {
+    if (replacing.current) return;
+    replacing.current = true;
+    try {
+      const current = await loadProjects();
+      const preferences = await loadSettings();
+      if (current.length || preferences.revision > 1) {
+        if (!window.confirm("Un espace local existe. Le remplacer par un espace vide ? Un point de retour sera conservé. Exportez vos projets avant de poursuivre.")) return;
+        await replaceLocalStudio({ projects: [], settings: createDefaultSettings(), media: [] });
+      }
+    } catch {
+      toast.error("Impossible de vérifier l’espace local. Ouverture annulée.");
+      return;
+    } finally {
+      replacing.current = false;
+    }
     setProjects([]);
     setSettings(createDefaultSettings());
     setLoaded(true);
@@ -211,6 +233,7 @@ export function StudioAppV3() {
   }
 
   function restoreRecovery() {
+    if (replacing.current) return;
     setProjects(recoveryProjects.current);
     setSettings(recoverySettings.current);
     setLoaded(true);
@@ -218,13 +241,30 @@ export function StudioAppV3() {
     toast.success("La copie locale de secours a été chargée.");
   }
 
-  const importBackup = useCallback(async (file: File | undefined) => {
-    if (!file) return;
+  const replacing = useRef(false);
+  const importBackup = useCallback(async (file: File | undefined | null) => {
+    if (file === undefined || replacing.current) return;
+    if (loaded && activeProjectId) {
+      toast.error("Pour importer, sauvegardez puis rouvrez le Studio depuis l’écran de démarrage.");
+      return;
+    }
+    replacing.current = true;
     try {
-      const backup = await readStudioBackup(file);
+      const backup = file ? await readStudioBackup(file) : null;
+      if (!window.confirm("Remplacer tout l’espace local ? Un seul point de retour sera conservé. Conservez aussi une copie .efs externe.")) return;
+      if (loaded) await persistWorkspace(projects, settings);
+      if (!backup) {
+        await replaceLocalStudio(null);
+        setProjects(await loadProjects());
+        setSettings(await loadSettings());
+        setLoaded(true);
+        setStartupOpen(false);
+        return;
+      }
       const restoredProjects = backup.projects.map((project) => ({ ...project, savedRevision: project.revision }));
       const restoredSettings = { ...backup.settings, savedRevision: backup.settings.revision };
-      await replaceLocalStudio(restoredProjects, restoredSettings, backup.media);
+      await replaceLocalStudio({ projects: restoredProjects, settings: restoredSettings, media: backup.media });
+      selectedPageByProjectRef.current.clear();
       setProjects(restoredProjects);
       setSettings(restoredSettings);
       setActiveProjectId(null);
@@ -237,9 +277,10 @@ export function StudioAppV3() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Chargement impossible.");
     } finally {
+      replacing.current = false;
       if (importInputRef.current) importInputRef.current.value = "";
     }
-  }, []);
+  }, [activeProjectId, loaded, projects, settings]);
 
   useEffect(() => {
     const launchQueue = (window as typeof window & {
@@ -251,23 +292,25 @@ export function StudioAppV3() {
     });
   }, [importBackup]);
 
-  async function openProject(project: StudioProject, destination: Section = "dashboard") {
+  async function openProject(project: StudioProject, destination: Section = "dashboard", characterId?: string) {
     if (activeProjectId && activeProjectId !== project.id) {
-      await Promise.all([
-        flushOpenWritingDocuments().catch(() => undefined),
-        saveOpenWritingDocumentSessions().catch(() => undefined),
-      ]);
+      try {
+        await Promise.all([flushOpenWritingDocuments(), saveOpenWritingDocumentSessions()]);
+      } catch {
+        toast.error("Changement annulé : un document n’a pas été enregistré.");
+        return;
+      }
     }
     setActiveProjectId(project.id);
     setProjectOpen(true);
     setSection(destination);
     setSelectedPageId(selectedPageByProjectRef.current.get(project.id) ?? firstPageId(project));
-    setSelectedCharacterId(project.characters[0]?.id ?? null);
+    setSelectedCharacterId(characterId ?? project.characters[0]?.id ?? null);
     setSelectedNoteId(project.notes[0]?.id ?? null);
   }
 
   function showGlobal(view: GlobalView) {
-    void saveOpenWritingDocumentSessions();
+    void saveOpenWritingDocumentSessions().catch(() => toast.error("Position non enregistrée."));
     setProjectOpen(false);
     setFocusMode(false);
     setGlobalView(view);
@@ -345,7 +388,13 @@ export function StudioAppV3() {
 
   async function confirmDeleteProject() {
     if (!deleteTarget) return;
-    await deleteStoredProject(deleteTarget.id).catch(() => undefined);
+    try {
+      if (deleteTarget.id === activeProjectId) await flushOpenWritingDocuments();
+      await deleteStoredProject(deleteTarget.id);
+    } catch {
+      toast.error("Suppression annulée : erreur de stockage local.");
+      return;
+    }
     setProjects((current) => current.filter((project) => project.id !== deleteTarget.id));
     updateSettings(() => undefined);
     if (activeProjectId === deleteTarget.id) {
@@ -358,8 +407,7 @@ export function StudioAppV3() {
   }
 
   function openGlobalCharacter(project: StudioProject, character: StudioCharacter) {
-    openProject(project, "characters");
-    setSelectedCharacterId(character.id);
+    void openProject(project, "characters", character.id);
   }
 
   function setCharacterImageLink(projectId: string, characterId: string, mediaId: string, linked: boolean) {
@@ -411,7 +459,7 @@ export function StudioAppV3() {
             {!projectOpen && (globalView === "library" ? (
             <GlobalLibrary projects={projects} onOpenCharacter={openGlobalCharacter} />
           ) : globalView === "media" ? (
-            <MediaGallery projects={projects} onOpenProject={(project) => openProject(project)} onOpenCharacter={(project, characterId) => { openProject(project, "characters"); setSelectedCharacterId(characterId); }} onLinkCharacterImage={setCharacterImageLink} />
+            <MediaGallery projects={projects} onOpenProject={(project) => openProject(project)} onOpenCharacter={(project, characterId) => { void openProject(project, "characters", characterId); }} onLinkCharacterImage={setCharacterImageLink} />
           ) : globalView === "settings" ? (
             <SettingsView settings={settings} updateSettings={updateSettings} onUploadFont={uploadFont} onRemoveFont={removeFont} onOpenLegal={() => showGlobal("legal")} />
           ) : globalView === "legal" ? (
@@ -444,6 +492,7 @@ export function StudioAppV3() {
           <div className="grid gap-3 py-2">
             <Button className="h-auto justify-start gap-4 bg-[#ef4f5f] p-4 text-left text-white hover:bg-[#ff6675]" onClick={() => importInputRef.current?.click()}><Import className="size-5" /><span><span className="block font-semibold">Charger une sauvegarde du PC</span><span className="mt-1 block text-xs font-normal text-white/75">Fichier .efs, .zip ou ancienne archive .efstudio.zip</span></span></Button>
             <Button variant="outline" className="h-auto justify-start gap-4 border-white/10 bg-white/3 p-4 text-left" disabled={!backupAvailable} onClick={restoreRecovery}><HardDrive className="size-5" /><span><span className="block font-semibold">Charger la sauvegarde de secours</span><span className="mt-1 block text-xs font-normal text-[#8f8996]">{backupAvailable ? "Récupérer la dernière copie locale automatique" : "Aucune copie locale disponible"}</span></span></Button>
+            <Button variant="outline" onClick={() => void importBackup(null)}>Annuler le dernier remplacement local</Button>
             <Button variant="ghost" className="h-auto justify-start gap-4 p-4 text-left" onClick={startEmpty}><Plus className="size-5" /><span><span className="block font-semibold">Ne charger aucune donnée</span><span className="mt-1 block text-xs font-normal text-[#77717f]">Commencer cette session avec un espace vide</span></span></Button>
           </div>
           <button type="button" className="mx-auto text-xs text-[#8f8996] underline decoration-white/15 underline-offset-4 hover:text-white" onClick={() => setStartupLegalOpen(true)}>
@@ -490,7 +539,7 @@ function StudioSidebarV3({
     { id: "media" as const, label: "Visionneuse", icon: Images },
     { id: "settings" as const, label: "Paramètres", icon: Settings },
   ];
-  return <Sidebar collapsible="icon" className="border-r border-white/7 bg-[#111015]"><SidebarHeader className="px-3 py-4"><button className="flex items-center gap-3 rounded-xl p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#ef4f5f]" onClick={() => onGlobal("home")}><img src="./icon-192.png" alt=""className="size-9 shrink-0 rounded-xl object-cover"/><span className="min-w-0 group-data-[collapsible=icon]:hidden"><span className="block truncate text-sm font-bold">Enfer Fatal Studio</span><span className="block text-[11px] text-[#77717f]">Studio local</span></span></button></SidebarHeader><SidebarSeparator className="bg-white/7" /><SidebarContent><SidebarGroup><SidebarMenu>{globalItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={!activeProject && globalView === item.id} onClick={() => onGlobal(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}<SidebarMenuItem><SidebarMenuButton tooltip="Nouveau projet" onClick={onCreate}><Plus /><span>Nouveau projet</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroup>{activeProject ? <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">{activeProject.name}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{sectionItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={section === item.id} onClick={() => onSectionChange(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}</SidebarMenu></SidebarGroupContent></SidebarGroup> : <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">Récents</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{recentProjects.map((project) => <SidebarMenuItem key={project.id}><SidebarMenuButton tooltip={project.name} onClick={() => onOpenProject(project)}><FileText /><span>{project.name}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>}</SidebarContent><SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton tooltip="Informations légales" isActive={!activeProject && globalView === "legal"} onClick={() => onGlobal("legal")}><Scale /><span>Informations légales</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu><button className={`flex items-center gap-2 rounded-lg p-2 text-xs group-data-[collapsible=icon]:justify-center ${dirty ? "bg-[#e6b35f]/8 text-[#e6b35f]" : "bg-[#58c68a]/8 text-[#7fc99c]"}`} onClick={onSave}><Save className="size-4" /><span className="group-data-[collapsible=icon]:hidden">{dirty ? "Sauvegarder les projets" : "Tout est enregistré"}</span></button></SidebarFooter><SidebarRail /></Sidebar>;
+  return <Sidebar collapsible="icon" className="border-r border-white/7 bg-[#111015]"><SidebarHeader className="px-3 py-4"><button className="flex items-center gap-3 rounded-xl p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#ef4f5f]" onClick={() => onGlobal("home")}><img src="./icon-192.png" alt=""className="size-9 shrink-0 rounded-xl object-cover"/><span className="min-w-0 group-data-[collapsible=icon]:hidden"><span className="block truncate text-sm font-bold">Enfer Fatal Studio</span><span className="block text-[11px] text-[#77717f]">Studio local · 0.2.0</span></span></button></SidebarHeader><SidebarSeparator className="bg-white/7" /><SidebarContent><SidebarGroup><SidebarMenu>{globalItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={!activeProject && globalView === item.id} onClick={() => onGlobal(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}<SidebarMenuItem><SidebarMenuButton tooltip="Nouveau projet" onClick={onCreate}><Plus /><span>Nouveau projet</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroup>{activeProject ? <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">{activeProject.name}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{sectionItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={section === item.id} onClick={() => onSectionChange(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}</SidebarMenu></SidebarGroupContent></SidebarGroup> : <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">Récents</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{recentProjects.map((project) => <SidebarMenuItem key={project.id}><SidebarMenuButton tooltip={project.name} onClick={() => onOpenProject(project)}><FileText /><span>{project.name}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>}</SidebarContent><SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton tooltip="Informations légales" isActive={!activeProject && globalView === "legal"} onClick={() => onGlobal("legal")}><Scale /><span>Informations légales</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu><button className={`flex items-center gap-2 rounded-lg p-2 text-xs group-data-[collapsible=icon]:justify-center ${dirty ? "bg-[#e6b35f]/8 text-[#e6b35f]" : "bg-[#58c68a]/8 text-[#7fc99c]"}`} onClick={onSave}><Save className="size-4" /><span className="group-data-[collapsible=icon]:hidden">{dirty ? "Sauvegarder les projets" : "Tout est enregistré"}</span></button></SidebarFooter><SidebarRail /></Sidebar>;
 }
 
 function StudioTopbarV3({ activeProject, globalView, section, dirty, extension, onHome, onSave }: { activeProject: StudioProject | null; globalView: GlobalView; section: Section; dirty: boolean; extension: "efs" | "zip"; onHome: () => void; onSave: () => void }) {

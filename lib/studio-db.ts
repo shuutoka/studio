@@ -77,24 +77,20 @@ export async function loadSettings(): Promise<StudioSettings> {
   });
 }
 
-export async function persistProjects(projects: StudioProject[]) {
+// Métadonnées et préférences partagent le même point de validation.
+export async function persistWorkspace(projects: StudioProject[], settings: StudioSettings) {
   const database = await openDatabase();
   return new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(PROJECT_STORE, "readwrite");
-    const store = transaction.objectStore(PROJECT_STORE);
-    projects.forEach((project) => store.put(project));
-    transaction.oncomplete = () => { database.close(); resolve(); };
-    transaction.onerror = () => { database.close(); reject(transaction.error); };
-  });
-}
-
-export async function persistSettings(settings: StudioSettings) {
-  const database = await openDatabase();
-  return new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(SETTINGS_STORE, "readwrite");
-    transaction.objectStore(SETTINGS_STORE).put(settings);
-    transaction.oncomplete = () => { database.close(); resolve(); };
-    transaction.onerror = () => { database.close(); reject(transaction.error); };
+    const tx = database.transaction([PROJECT_STORE, SETTINGS_STORE], "readwrite");
+    tx.oncomplete = () => { database.close(); resolve(); };
+    tx.onabort = () => { database.close(); reject(tx.error ?? new Error("Écriture interrompue")); };
+    try {
+      projects.forEach(project => tx.objectStore(PROJECT_STORE).put(project));
+      tx.objectStore(SETTINGS_STORE).put(settings);
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
   });
 }
 
@@ -121,7 +117,7 @@ export async function persistWritingSession(
       updatedAt: new Date().toISOString(),
     } satisfies StoredWritingSession);
     transaction.oncomplete = () => { database.close(); resolve(); };
-    transaction.onerror = () => { database.close(); reject(transaction.error); };
+    transaction.onabort = () => { database.close(); reject(transaction.error); };
   });
 }
 
@@ -131,7 +127,7 @@ export async function deleteWritingSession(projectId: string, volumeId: string) 
     const transaction = database.transaction(WRITING_SESSION_STORE, "readwrite");
     transaction.objectStore(WRITING_SESSION_STORE).delete(writingSessionId(projectId, volumeId));
     transaction.oncomplete = () => { database.close(); resolve(); };
-    transaction.onerror = () => { database.close(); reject(transaction.error); };
+    transaction.onabort = () => { database.close(); reject(transaction.error); };
   });
 }
 
@@ -143,7 +139,7 @@ export async function persistMedia(media: StudioMedia | StudioMedia[]) {
     const store = transaction.objectStore(MEDIA_STORE);
     items.forEach((item) => store.put(item));
     transaction.oncomplete = () => { database.close(); resolve(); };
-    transaction.onerror = () => { database.close(); reject(transaction.error); };
+    transaction.onabort = () => { database.close(); reject(transaction.error); };
   });
 }
 
@@ -186,7 +182,7 @@ export async function deleteMedia(mediaId: string) {
     const transaction = database.transaction(MEDIA_STORE, "readwrite");
     transaction.objectStore(MEDIA_STORE).delete(mediaId);
     transaction.oncomplete = () => { database.close(); resolve(); };
-    transaction.onerror = () => { database.close(); reject(transaction.error); };
+    transaction.onabort = () => { database.close(); reject(transaction.error); };
   });
 }
 
@@ -210,30 +206,47 @@ export async function deleteStoredProject(projectId: string) {
       cursor.continue();
     };
     transaction.oncomplete = () => { database.close(); resolve(); };
-    transaction.onerror = () => { database.close(); reject(transaction.error); };
+    transaction.onabort = () => { database.close(); reject(transaction.error); };
   });
 }
 
+const CHECKPOINT = "before-replacement";
+
+// Une seule copie de sécurité brute, hors du format EFS. Lectures, copie et
+// remplacement dans une même transaction : un quota dépassé annule le tout.
 export async function replaceLocalStudio(
-  projects: StudioProject[],
-  settings: StudioSettings,
-  media: StudioMedia[],
+  incoming: { projects: StudioProject[]; settings: StudioSettings; media: StudioMedia[] } | null,
 ) {
   const database = await openDatabase();
   return new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(
-      [PROJECT_STORE, MEDIA_STORE, SETTINGS_STORE, WRITING_SESSION_STORE],
-      "readwrite",
-    );
-    const projectStore = transaction.objectStore(PROJECT_STORE);
-    const mediaStore = transaction.objectStore(MEDIA_STORE);
-    projectStore.clear();
-    mediaStore.clear();
-    transaction.objectStore(WRITING_SESSION_STORE).clear();
-    projects.forEach((project) => projectStore.put(project));
-    media.forEach((item) => mediaStore.put(item));
-    transaction.objectStore(SETTINGS_STORE).put(settings);
-    transaction.oncomplete = () => { database.close(); resolve(); };
-    transaction.onerror = () => { database.close(); reject(transaction.error); };
+    const tx = database.transaction([PROJECT_STORE, MEDIA_STORE, SETTINGS_STORE, WRITING_SESSION_STORE], "readwrite");
+    tx.oncomplete = () => { database.close(); resolve(); };
+    tx.onabort = () => { database.close(); reject(tx.error ?? new Error("Remplacement annulé.")); };
+    const projects = tx.objectStore(PROJECT_STORE);
+    const media = tx.objectStore(MEDIA_STORE);
+    const settings = tx.objectStore(SETTINGS_STORE);
+    const oldProjects = projects.getAll();
+    const oldMedia = media.getAll();
+    const oldSettings = settings.get("studio-settings");
+    const checkpoint = settings.get(CHECKPOINT);
+    checkpoint.onsuccess = () => {
+      try {
+        const next = incoming ?? checkpoint.result;
+        if (!next) throw new Error("Aucun point de restauration disponible.");
+        if (oldProjects.result.length || oldMedia.result.length || oldSettings.result) {
+          settings.put({ id: CHECKPOINT, projects: oldProjects.result, media: oldMedia.result,
+            settings: oldSettings.result ?? normalizeSettings(null) });
+        }
+        projects.clear();
+        media.clear();
+        tx.objectStore(WRITING_SESSION_STORE).clear();
+        for (const project of next.projects) projects.put(project);
+        for (const item of next.media) media.put(item);
+        settings.put(next.settings);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    };
   });
 }

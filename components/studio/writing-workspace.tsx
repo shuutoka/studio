@@ -111,14 +111,22 @@ export function WritingWorkspace({
       if (!volume) return;
       const existing = volumeSessionsRef.current.find((session) => session.volumeId === volumeId);
       if (existing && !retry) {
-        commitSessions(touchWritingSession(volumeSessionsRef.current, existing).sessions);
+        if (volumeSessionsRef.current.at(-1) !== existing) commitSessions(touchWritingSession(volumeSessionsRef.current, existing).sessions);
         return;
       }
 
       if (!existing && volumeSessionsRef.current.length >= MAX_CACHED_WRITING_VOLUMES) {
         const evicted = volumeSessionsRef.current[0];
-        await getActiveWritingDocument(evicted.volumeId)?.flush().catch(() => undefined);
-        await getActiveWritingDocument(evicted.volumeId)?.saveSessionState().catch(() => undefined);
+        const editor = getActiveWritingDocument(evicted.volumeId);
+        try {
+          await editor?.flush();
+          await editor?.saveSessionState();
+        } catch {
+          toast.error("Changement annulé : le volume non enregistré reste ouvert.");
+          const previous = firstPageId(project.volumes.find((item) => item.id === evicted.volumeId));
+          if (previous) onSelectPage(previous);
+          return;
+        }
         commitSessions(removeWritingSession(volumeSessionsRef.current, evicted.volumeId));
       }
 
@@ -142,7 +150,7 @@ export function WritingWorkspace({
         toast.error(message);
       }
     });
-  }, [commitSessions, project]);
+  }, [commitSessions, project, onSelectPage]);
 
   useEffect(() => {
     if (!active || !activeVolume) return;

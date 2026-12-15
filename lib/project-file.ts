@@ -39,11 +39,7 @@ export async function downloadStudioBackup(
   downloadBlob(backup.blob, backup.filename);
 }
 
-export async function createStudioBackup(
-  projects: StudioProject[],
-  settings: StudioSettings,
-  outputExtension: "efs" | "zip" = settings.backupExtension,
-) {
+function referencedIds(projects: StudioProject[], settings: StudioSettings) {
   const referencedMediaIds = new Set([
     ...settings.customFonts.map((font) => font.mediaId),
     ...projects.flatMap((project) => project.bannerMediaId ? [project.bannerMediaId] : []),
@@ -61,7 +57,45 @@ export async function createStudioBackup(
       ]),
     ])),
   ]);
-  const media = (await loadAllMedia()).filter((item) => referencedMediaIds.has(item.id));
+  return referencedMediaIds;
+}
+
+function checkResources({ projects, settings, media }: StudioBackup) {
+  function unique(ids: string[]) {
+    if (ids.some(id => !id?.trim()) || new Set(ids).size !== ids.length) {
+      throw new Error("Identifiants absents ou en double dans la sauvegarde.");
+    }
+  }
+  unique(projects.map(p => p.id));
+  const volumes = projects.flatMap(p => p.volumes);
+  unique(volumes.map(v => v.id));
+  unique(media.map(m => m.id));
+  const required = referencedIds(projects, settings);
+  for (const volume of volumes) {
+    // Un volume neuf peut ne pas avoir été ouvert. Le HTML historique est autonome.
+    if (volume.documentEngine !== "superdoc" ||
+        (!volume.documentText && !volume.documentHtml && volume.documentPageCount <= 1)) {
+      required.delete(writingDocumentMediaId(volume.id));
+    }
+  }
+  for (const item of media) {
+    if (!item.blob.size) throw new Error("Ressource vide : " + item.id);
+    required.delete(item.id);
+  }
+  if (required.size) throw new Error("Ressource manquante : " + [...required][0]);
+  return { projects, settings, media };
+}
+
+export async function createStudioBackup(
+  projects: StudioProject[],
+  settings: StudioSettings,
+  outputExtension: "efs" | "zip" = settings.backupExtension,
+) {
+  const referencedMediaIds = referencedIds(projects, settings);
+  const owners = new Set(projects.map(project => project.id));
+  const media = (await loadAllMedia()).filter((item) =>
+    referencedMediaIds.has(item.id) || (owners.has(item.projectId) && item.kind !== "writing-docx"));
+  checkResources({ projects, settings, media });
   const mediaEntries: Record<string, Uint8Array> = {};
   const manifestMedia: ManifestMedia[] = [];
 
@@ -91,12 +125,14 @@ export async function createStudioBackup(
     projectCount: savedProjects.length,
     media: manifestMedia,
   };
-  const archive = zipSync(
-    {
+  const entries = {
       "manifest.json": strToU8(JSON.stringify(manifest, null, 2)),
       "studio.json": strToU8(JSON.stringify({ projects: savedProjects, settings: savedSettings }, null, 2)),
       ...mediaEntries,
-    },
+  };
+  checkCapacity(Object.keys(entries).length, Object.values(entries).reduce((sum, bytes) => sum + bytes.length, 0));
+  const archive = zipSync(
+    entries,
     { level: outputExtension === "efs" ? 0 : 6 },
   );
   const payload = new Uint8Array(archive.byteLength);
@@ -110,11 +146,26 @@ export async function createStudioBackup(
   };
 }
 
+function checkCapacity(count: number, bytes: number) {
+  if (count > 30000 || bytes > 512 * 1024 ** 2) {
+    throw new RangeError("Capacité dépassée (512 Mio décompressés, 30 000 entrées).");
+  }
+}
+
 export async function readStudioBackup(file: File): Promise<StudioBackup> {
   let archive: Record<string, Uint8Array>;
   try {
-    archive = unzipSync(new Uint8Array(await file.arrayBuffer()));
-  } catch {
+    const names = new Set<string>();
+    let total = 0;
+    archive = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter(entry) {
+      total += entry.originalSize;
+      checkCapacity(names.size + 1, total);
+      if (names.has(entry.name)) throw new RangeError("Entrée en double dans la sauvegarde.");
+      names.add(entry.name);
+      return true;
+    } });
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
     throw new Error("Le fichier n’est pas une archive EFS ou ZIP valide.");
   }
 
@@ -122,41 +173,34 @@ export async function readStudioBackup(file: File): Promise<StudioBackup> {
   if (!manifestFile) throw new Error("Le manifeste de sauvegarde est manquant.");
   const manifest = JSON.parse(strFromU8(manifestFile)) as {
     format?: string;
+    formatVersion?: number;
+    projectCount?: number;
     media?: ManifestMedia[];
   };
 
+  if (manifest.formatVersion !== undefined && (!Number.isInteger(manifest.formatVersion) || manifest.formatVersion > 14 || manifest.formatVersion < 1)) {
+    throw new Error("Version de sauvegarde incompatible.");
+  }
   if (manifest.format === "enfer-fatal-studio-backup") {
     const studioFile = archive["studio.json"];
     if (!studioFile) throw new Error("Les données globales du Studio sont manquantes.");
     const data = JSON.parse(strFromU8(studioFile)) as { projects?: unknown[]; settings?: unknown };
-    const projects = Array.isArray(data.projects) ? data.projects.map(normalizeProject) : [];
+    if (!Array.isArray(data.projects) || (manifest.projectCount !== undefined && manifest.projectCount !== data.projects.length)) {
+      throw new Error("Liste de projets incomplète.");
+    }
+    const projects = data.projects.map(normalizeProject);
     const settings = mergeLegacyFonts(projects, normalizeSettings(data.settings));
-    return { projects, settings, media: readMedia(archive, manifest.media ?? []) };
+    return checkResources({ projects, settings, media: readMedia(archive, manifest.media ?? []) });
   }
 
   // Compatibility with the previous one-project .efstudio.zip format.
   if (manifest.format === "enfer-fatal-studio" && archive["project.json"]) {
     const project = normalizeImportedProject(JSON.parse(strFromU8(archive["project.json"])));
     const settings = mergeLegacyFonts([project], createDefaultSettings());
-    return { projects: [project], settings, media: readMedia(archive, manifest.media ?? []) };
+    return checkResources({ projects: [project], settings, media: readMedia(archive, manifest.media ?? []) });
   }
 
   throw new Error("Ce fichier n’est pas une sauvegarde Enfer Fatal Studio reconnue.");
-}
-
-/** Compatibility helpers for the previous project-by-project UI. */
-export async function downloadProject(project: StudioProject) {
-  const settings = createDefaultSettings();
-  settings.backupExtension = "zip";
-  settings.backupFilename = project.name;
-  return downloadStudioBackup([project], settings);
-}
-
-export async function readProjectFile(file: File) {
-  const backup = await readStudioBackup(file);
-  const project = backup.projects[0];
-  if (!project) throw new Error("La sauvegarde ne contient aucun projet.");
-  return { project, media: backup.media };
 }
 
 function mergeLegacyFonts(projects: StudioProject[], settings: StudioSettings) {
@@ -172,7 +216,7 @@ function mergeLegacyFonts(projects: StudioProject[], settings: StudioSettings) {
 function readMedia(archive: Record<string, Uint8Array>, entries: ManifestMedia[]) {
   return entries.flatMap((item) => {
     const bytes = archive[item.path];
-    if (!bytes) return [];
+    if (!bytes) throw new Error("Ressource manquante : " + item.path);
     const payload = new Uint8Array(bytes.byteLength);
     payload.set(bytes);
     return [{

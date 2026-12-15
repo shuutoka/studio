@@ -104,7 +104,8 @@ export function LegalInformation({ compact = false }: { compact?: boolean }) {
               Vous restez titulaire de vos textes, images, personnages et autres créations. Leur utilisation locale par le Studio n’accorde aucun droit sur ces contenus à l’éditeur.
             </p>
             <p>
-              L’espace d’écriture intègre {LEGAL_INFORMATION.superDoc.name}, distribué sous licence {LEGAL_INFORMATION.superDoc.license}. Cette version du Studio est fournie sous la même licence, avec son code source public. L’intégration fonctionne dans le navigateur et n’envoie pas le contenu des manuscrits à SuperDoc.
+              L’espace d’écriture intègre {LEGAL_INFORMATION.superDoc.name}, distribué sous licence {LEGAL_INFORMATION.superDoc.license}. Le code de Studio reste sous AGPL v3. Le composant DOCX Engine est propriétaire et soumis à une{" "}
+              <a className={linkClass} href="https://docs.superdoc.dev/resources/docx-engine-license" target="_blank" rel="noreferrer">licence distincte</a>. La télémétrie d’ouverture est désactivée.
             </p>
             <div className="flex flex-wrap gap-4 pt-1 text-xs">
               <a className={linkClass} href={LEGAL_INFORMATION.sourceUrl} target="_blank" rel="noreferrer">
@@ -145,7 +146,7 @@ export function LegalInformation({ compact = false }: { compact?: boolean }) {
 
           <LegalCard title="Hébergement, cookies et traceurs">
             <p>
-              Le Studio ne dépose pas de cookie publicitaire ou analytique et n’intègre pas de module social. Les stockages locaux sont utilisés pour fournir les fonctions demandées : récupération, préférences et fonctionnement hors connexion.
+              Le Studio ne dépose pas de cookie publicitaire ou analytique et n’intègre pas de module social. Les stockages locaux sont utilisés pour fournir les fonctions demandées : récupération, préférences et fonctionnement hors connexion. Le point de retour avant remplacement peut contenir des projets supprimés. Il est remplacé au prochain remplacement de l’espace ou effacé avec les données du site.
             </p>
             <p>
               GitHub peut traiter des données techniques de connexion, notamment l’adresse IP, la date de la requête, l’appareil et les pages consultées, selon sa propre politique. L’éditeur du Studio n’a pas accès aux journaux techniques de GitHub Pages.

@@ -12,11 +12,20 @@ contributeurs du projet SuperDoc.
 SuperDoc est exécuté localement dans le navigateur. Le Studio ne configure ni
 service d’intelligence artificielle ni service de collaboration SuperDoc.
 
-La distribution et la mise à disposition publique de cette version du Studio
-relèvent de l’AGPL-3.0, dont le texte intégral figure dans `LICENSE`. Cela impose
-notamment l’accès au code source correspondant de la version proposée aux
-utilisateurs du site. Une distribution propriétaire nécessite une licence
-commerciale distincte auprès de SuperDoc.
+Le Studio conserve LICENSE (AGPL v3). Les enveloppes superdoc 2.23.0 et
+@superdoc/react 2.18.0 déclarent AGPL-3.0. Préserver les notices et fournir
+le source correspondant à la version proposée, scripts de construction inclus.
+
+### Exception à examiner avant diffusion : @superdoc/docx-engine 0.22.0
+
+Copyright © 2026 Harbour Enterprises, Inc., d/b/a SuperDoc. All rights reserved.
+
+Cette dépendance distincte est propriétaire, non couverte par la licence du Studio.
+Consulter NOTICE.md et DOCX-ENGINE-LICENSE.md dans node_modules/@superdoc/docx-engine
+après npm ci et <https://docs.superdoc.dev/resources/docx-engine-license>.
+Ne pas redistribuer le moteur isolément. Faire confirmer les conditions de diffusion
+du bundle et la compatibilité des obligations auprès de legal@superdoc.dev.
+La télémétrie d’ouverture est désactivée. Cette archive source n’inclut pas le moteur.
 
 ## Typo.js et dictionnaire Hunspell français
 
@@ -28,5 +37,8 @@ le site statique pendant la compilation et restent exécutés uniquement dans le
 - Typo.js : licence BSD-3-Clause ;
 - dictionnaire français : licence MPL-2.0.
 
-Les textes de licence correspondants sont publiés avec les dictionnaires dans
-le dossier `proofing` du site généré.
+Le build copie la licence du dictionnaire dans proofing/fr-LICENSE.txt.
+Vérifier et joindre les notices BSD de Typo.js et celles des autres composants
+effectivement diffusés avant publication. Voir docs/dependances-apres.csv pour
+le relevé du verrou npm et vendor/ pour la notice shadcn. Ce relevé ne remplace
+pas un dossier complet de redistribution.

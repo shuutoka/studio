@@ -5,7 +5,7 @@ export const LEGAL_INFORMATION = {
   publisherStatus: "Personne physique éditant à titre non professionnel",
   publicationDirector: "Shuutoka",
   contactEmail: "studio@report.lotaku.fr",
-  effectiveDate: "10 septembre 2026",
+  effectiveDate: "15 décembre 2026",
   sourceUrl: "https://github.com/shuutoka/studio",
   superDoc: {
     name: "SuperDoc",

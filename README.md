@@ -1,10 +1,12 @@
-# Enfer Fatal Studio
+# Enfer Fatal Studio 0.2.0 — Technical Renaissance
+
+Version de test. Lire [le rapport](docs/Renaissance-0.2.0.md) et [le journal](CHANGELOG.md). Ouvrir ce dossier dans VS Code, utiliser Bash (sous Windows : WSL), installer Node 22.13+ et npm. Tester sur une copie de vos données, hors production. Ne pas pousser sur main avant validation : le workflow publie automatiquement.
 
 Prototype d’un studio d’écriture local-first conçu pour GitHub Pages. Les projets
 sont conservés dans le navigateur et peuvent être sauvegardés dans une archive
 globale `.efs` ou `.zip`.
 
-## Fonctions disponibles
+## Périmètre prévu (voir le rapport pour les vérifications réelles)
 
 - accueil multi-projets avec progression et statistiques ;
 - types de projet : manga/BD, roman, script et écriture libre, avec surcharge par page ;
@@ -39,7 +41,7 @@ globale `.efs` ou `.zip`.
 - bannière visible et modifiable directement dans le tableau de bord du projet ;
 - mise à l’échelle automatique des feuilles sur smartphone ;
 - enregistrement automatique du DOCX dans IndexedDB ;
-- export fidèle en DOCX, impression/PDF depuis le volume ouvert et export TXT ;
+- export en DOCX, impression/PDF depuis le volume ouvert et export TXT ;
 - import DOCX sans conversion HTML ; import ODT, TXT ou HTML converti en DOCX ;
 - informations légales accessibles en permanence, politique de confidentialité et consentement du formulaire de feedback ;
 - fonctionnement hors ligne progressif grâce au service worker.
@@ -49,7 +51,7 @@ Une archive ZIP téléchargée reste la sauvegarde de référence.
 
 ## Lancer le projet
 
-Prérequis : Node.js 22 ou plus récent.
+Prérequis : Node.js 22.13 ou plus récent.
 
 ```bash
 npm ci
@@ -59,20 +61,14 @@ npm run dev
 ## Vérifier la version de production
 
 ```bash
-npm run lint
-npm run build
+npm run check
 ```
 
 Le site statique est généré dans `dist/client`.
 
 ## Licence
 
-L’espace d’écriture utilise `superdoc` et `@superdoc/react`, distribués sous
-licence **GNU AGPL version 3**. En conséquence, cette version du Studio est
-distribuée sous la même licence AGPL-3.0. Le dépôt public et le code source
-correspondant à la version proposée sur le site doivent rester accessibles.
-Consultez `LICENSE` et `THIRD_PARTY_NOTICES.md` ; une utilisation propriétaire
-du moteur nécessite une licence commerciale distincte auprès de SuperDoc.
+Le Studio conserve sa licence AGPL-3.0. Attention : une dépendance du moteur DOCX est propriétaire. Voir THIRD_PARTY_NOTICES.md avant toute diffusion.
 Le fournisseur de correction utilise `Typo.js` et un dictionnaire Hunspell
 français copié localement pendant le build. Il analyse uniquement les segments
 transmis par SuperDoc et renvoie leurs positions UTF-16 exactes, avec une borne
@@ -90,9 +86,7 @@ aucun passage du manuscrit n’est envoyé à un service externe.
 4. Envoyer une modification sur la branche `main` ou démarrer manuellement le
    workflow **Publier sur GitHub Pages**.
 
-Le workflow adapte automatiquement le chemin des fichiers, aussi bien pour un
-dépôt classique (`utilisateur.github.io/enfer-fatal-studio/`) que pour un dépôt
-racine (`utilisateur.github.io`).
+Le workflow vise studio.lotaku.fr. Pour un sous-chemin, revoir CUSTOM_DOMAIN, CNAME, le manifeste et les chemins générés, puis tester séparément.
 
 ## Informations légales
 
@@ -121,7 +115,4 @@ enfer-fatal-studio.efs
 
 Le fichier `.efs` est une archive ZIP non compressée portant une extension propre
 au Studio. Le format porte un numéro de version afin de permettre les migrations
-futures. La version 8 ajoute les métadonnées de volume de l’espace d’écriture 2.1
-(état, pied de page et plan DOCX). Les anciennes archives
-`.efstudio.zip` et les sauvegardes EFS antérieures restent importables ; les
-anciens manuscrits HTML sont convertis à leur première ouverture.
+futures. Cette version écrit EFS v14. Le lecteur historique .efstudio.zip et la conversion HTML sont conservés. Une archive incomplète peut être refusée. Ne jamais écraser l’original.

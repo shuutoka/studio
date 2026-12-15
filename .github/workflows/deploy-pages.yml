@@ -43,7 +43,7 @@ jobs:
       - name: Construire le site
         run: |
           npm ci
-          npm run build
+          npm run check
 
       - name: Préparer GitHub Pages
         uses: actions/configure-pages@v5

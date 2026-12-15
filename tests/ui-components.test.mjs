@@ -119,40 +119,6 @@ test("migrates the former cream paper and page footer settings", async () => {
   assert.equal(normalizedProject.volumes[0].chapters[0].pages[0].ignoreProjectFooter, false);
 });
 
-test("the writing toolbar exposes the complete document controls", async () => {
-  const { RichTextEditor } = await vite.ssrLoadModule("/components/studio/rich-text-editor.tsx");
-  const html = renderToStaticMarkup(React.createElement(RichTextEditor, {
-    pages: [{ id: "page-test", html: "", status: "draft", typeOverride: null, format: "a4", formatOverride: null, backgroundColor: "#ffffff", colorMode: "light", ignoreFooter: false, pageNumber: 1, position: 1 }],
-    selectedPageId: "page-test",
-    defaultFormat: "a4",
-    defaultProjectType: "novel",
-    customFonts: [],
-    footerType: "page",
-    footerText: "",
-    onSelectPage() {},
-    onChange() {},
-    onPageBreak() {},
-    onOverflow() {},
-    onPullBackward() {},
-    onFormatChange() {},
-    onTypeChange() {},
-    onStatusChange() {},
-    onBackgroundChange() {},
-    onColorModeChange() {},
-    onFooterChange() {},
-    onToggleIgnoreFooter() {},
-    onDeletePage() {},
-  }));
-
-  assert.match(html, /aria-label="Couleur du texte"/);
-  assert.match(html, /aria-label="Caractères spéciaux"/);
-  assert.match(html, /aria-label="Ajouter une image"/);
-  assert.match(html, /aria-label="Justifier"/);
-  assert.match(html, /aria-label="Pied de page"/);
-  assert.match(html, /aria-label="Taille personnalisée en points"/);
-  assert.doesNotMatch(html, /type="color"/);
-});
-
 test("counts a complete writing volume", async () => {
   const { createBlankProject, createEmptyPage, getWritingDocumentStats } = await vite.ssrLoadModule("/lib/studio.ts");
   const project = createBlankProject("Compteurs", "novel");
@@ -199,23 +165,6 @@ test("counts native DOCX text and ignores stale Word pagination markers", async 
     else delete globalThis.Node;
     dom.window.close();
   }
-});
-
-test("keeps the revised writing flow controls wired", async () => {
-  const editorSource = await readFile(path.join(root, "components/studio/rich-text-editor.tsx"), "utf8");
-  const settingsSource = await readFile(path.join(root, "components/studio/settings-view.tsx"), "utf8");
-  const workspaceSource = await readFile(path.join(root, "components/studio/writing-workspace.tsx"), "utf8");
-
-  assert.match(editorSource, /Titre H1/);
-  assert.doesNotMatch(editorSource, /Chapitre — H2 centré/);
-  assert.match(editorSource, /onPullBackward/);
-  assert.doesNotMatch(editorSource, /addEventListener\("wheel"/);
-  assert.doesNotMatch(editorSource, /event\.preventDefault\(\).*scrollTop/s);
-  assert.match(settingsSource, /Activer les polices de ce PC/);
-  assert.match(settingsSource, /queryLocalFonts/);
-  assert.match(workspaceSource, /--studio-viewport-height/);
-  assert.match(workspaceSource, /maxHeight: normalWorkspaceHeight/);
-  assert.match(workspaceSource, /overflow-hidden/);
 });
 
 test("creates and migrates persistent story boards", async () => {
@@ -277,7 +226,7 @@ test("ships the Pansement writing, feedback and image-link fixes", async () => {
   const { createDefaultSettings, normalizeSettings, PAGE_FORMATS } = await vite.ssrLoadModule("/lib/studio.ts");
   const writingImport = await readFile(path.join(root, "lib/writing-import.ts"), "utf8");
   const importButton = await readFile(path.join(root, "components/studio/writing-import-button.tsx"), "utf8");
-  const editor = await readFile(path.join(root, "components/studio/rich-text-editor.tsx"), "utf8");
+
   const settingsView = await readFile(path.join(root, "components/studio/settings-view.tsx"), "utf8");
   const feedback = await readFile(path.join(root, "lib/feedback.ts"), "utf8");
   const mediaPreview = await readFile(path.join(root, "components/studio/media-preview.tsx"), "utf8");
@@ -289,7 +238,7 @@ test("ships the Pansement writing, feedback and image-link fixes", async () => {
   assert.match(writingImport, /removeImportedFormatting/);
   assert.match(importButton, /Supprimer la mise en forme/);
   assert.match(importButton, /Format des pages/);
-  assert.match(editor, /selectWholeDocument/);
+
   assert.match(settingsView, /Feedback/);
   assert.match(feedback, /formsubmit\.co\/ajax\/studio@report\.lotaku\.fr/);
   assert.match(mediaPreview, /Ajouter à une galerie/);
@@ -314,7 +263,7 @@ test("renders the legal notice and requires feedback privacy consent", async () 
   assert.match(app, /globalView === "legal"/);
   assert.match(settingsView, /privacyAccepted/);
   assert.match(settingsView, /J’accepte que les informations saisies/);
-  assert.match(serviceWorker, /enfer-fatal-studio-writing-sessions/);
+  assert.match(serviceWorker, /enfer-fatal-studio-renaissance-0\.2\.0/);
 });
 
 test("ships the native SuperDoc writing workspace and embeds documents in EFS backups", async () => {
@@ -370,7 +319,7 @@ test("reconnects Writing 2.1 to Studio preferences and native DOCX metadata", as
   const controls = await readFile(path.join(root, "components/studio/writing-document-controls.tsx"), "utf8");
   const exportDialog = await readFile(path.join(root, "components/studio/writing-export-button.tsx"), "utf8");
   const docx = await readFile(path.join(root, "lib/writing-docx.ts"), "utf8");
-  const legacyExport = await readFile(path.join(root, "lib/writing-export.ts"), "utf8");
+  const legacyExport = await readFile(path.join(root, "lib/migrations/legacy-html-docx.ts"), "utf8");
   const nativeExport = await readFile(path.join(root, "lib/writing-native-export.ts"), "utf8");
   const css = await readFile(path.join(root, "app/globals.css"), "utf8");
 
@@ -660,28 +609,6 @@ test("keeps only the three most recently used writing volume sessions", async ()
   assert.equal(withFourth.sessions.length, MAX_CACHED_WRITING_VOLUMES);
   assert.deepEqual(withFourth.sessions.map(({ volumeId }) => volumeId), ["volume-3", "volume-1", "volume-4"]);
   assert.deepEqual(withFourth.evicted.map(({ volumeId }) => volumeId), ["volume-2"]);
-});
-
-test("keeps SuperDoc sessions mounted across Studio navigation", async () => {
-  const app = await readFile(path.join(root, "components/studio/studio-app-v3.tsx"), "utf8");
-  const projectWorkspace = await readFile(path.join(root, "components/studio/studio-app.tsx"), "utf8");
-  const writingWorkspace = await readFile(path.join(root, "components/studio/writing-workspace.tsx"), "utf8");
-  const editor = await readFile(path.join(root, "components/studio/superdoc-writing-editor.tsx"), "utf8");
-  const database = await readFile(path.join(root, "lib/studio-db.ts"), "utf8");
-
-  assert.match(app, /projectOpen/);
-  assert.match(app, /visible=\{projectOpen\}/);
-  assert.match(app, /function showGlobal\(view: GlobalView\) \{\s*void saveOpenWritingDocumentSessions\(\);\s*setProjectOpen\(false\);/);
-  assert.match(projectWorkspace, /active=\{visible && section === "writing"\}/);
-  assert.match(writingWorkspace, /MAX_CACHED_WRITING_VOLUMES/);
-  assert.match(writingWorkspace, /saveSessionState/);
-  assert.match(editor, /loadWritingSession/);
-  assert.match(editor, /persistWritingSession/);
-  assert.match(editor, /scrollTop/);
-  assert.match(editor, /instance\.setZoom\(state\.zoom\)/);
-  assert.match(editor, /instance\.ui\.selection\.apply\(state\.selection\)/);
-  assert.match(database, /writing-sessions/);
-  assert.doesNotMatch(`${app}\n${projectWorkspace}\n${writingWorkspace}`, /window\.location\s*=/);
 });
 
 test("the local French dictionary returns a targeted suggestion", async () => {

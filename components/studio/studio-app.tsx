@@ -1,10 +1,6 @@
 "use client";
 
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -17,7 +13,6 @@ import {
   Clock3,
   FileText,
   FolderOpen,
-  Home,
   ImagePlus,
   Import,
   LayoutDashboard,
@@ -26,7 +21,6 @@ import {
   NotebookPen,
   Pencil,
   Plus,
-  Save,
   Settings2,
   Sparkles,
   Trash2,
@@ -37,21 +31,9 @@ import { toast } from "sonner";
 import { CharacterManager } from "@/components/studio/character-manager";
 import { BoardsWorkspace } from "@/components/studio/boards-workspace";
 import { MediaPreview } from "@/components/studio/media-preview";
-import { GlobalLibrary } from "@/components/studio/global-library";
 import { GoalsBoard } from "@/components/studio/goals-board";
-import { useProjectFonts } from "@/components/studio/use-project-fonts";
 import { WritingExportButton } from "@/components/studio/writing-export-button";
 import { WritingWorkspace } from "@/components/studio/writing-workspace";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -72,51 +54,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarRail,
-  SidebarSeparator,
-  SidebarTrigger,
-} from "@/components/ui/sidebar";
-import { Toaster } from "@/components/ui/sonner";
-import {
-  deleteMedia,
-  deleteStoredProject,
-  loadProjects,
-  persistMedia,
-  persistProjects,
-} from "@/lib/studio-db";
-import { downloadProject, readProjectFile } from "@/lib/project-file";
-import { optimizeImage } from "@/lib/image-optimization";
-import {
-  createBlankProject,
   createDefaultSettings,
-  createDemoProject,
   createId,
   getProjectStats,
   PAGE_FORMATS,
   PROJECT_TYPE_LABELS,
   type PageFormat,
   type ProjectType,
-  type StudioCharacter,
   type StudioMedia,
   type StudioProject,
   type StudioSettings,
 } from "@/lib/studio";
 
 export type Section = "dashboard" | "writing" | "characters" | "boards" | "notes";
-type GlobalView = "home" | "library" | "media" | "settings";
-
 export const sectionItems: Array<{ id: Section; label: string; icon: typeof LayoutDashboard }> = [
   { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
   { id: "writing", label: "Écriture", icon: BookOpen },
@@ -132,10 +82,6 @@ const projectStatusLabels = {
   done: "Terminé",
 };
 
-function firstPageId(project: StudioProject) {
-  return project.volumes[0]?.chapters[0]?.pages[0]?.id ?? null;
-}
-
 function formatDate(value: string) {
   const date = new Date(value);
   const delta = Date.now() - date.getTime();
@@ -149,473 +95,6 @@ function formatDate(value: string) {
     month: "short",
     year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
   }).format(date);
-}
-
-export function StudioApp() {
-  const [projects, setProjects] = useState<StudioProject[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [globalView, setGlobalView] = useState<GlobalView>("home");
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [section, setSection] = useState<Section>("dashboard");
-  const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
-  const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [newProjectName, setNewProjectName] = useState("");
-  const [newProjectType, setNewProjectType] = useState<ProjectType>("manga");
-  const [deleteTarget, setDeleteTarget] = useState<StudioProject | null>(null);
-  const importInputRef = useRef<HTMLInputElement>(null);
-
-  const activeProject = useMemo(
-    () => projects.find((project) => project.id === activeProjectId) ?? null,
-    [projects, activeProjectId],
-  );
-  const hasUnsavedProjects = projects.some(
-    (project) => project.revision !== project.savedRevision,
-  );
-
-  useProjectFonts(activeProject?.customFonts ?? []);
-
-  useEffect(() => {
-    let cancelled = false;
-    loadProjects()
-      .then(async (storedProjects) => {
-        if (cancelled) return;
-        if (storedProjects.length) {
-          setProjects(storedProjects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
-        } else {
-          const demo = createDemoProject();
-          setProjects([demo]);
-          await persistProjects([demo]);
-        }
-        setLoaded(true);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setProjects([createDemoProject()]);
-          setLoaded(true);
-          toast.error("Le stockage local n’est pas disponible dans ce navigateur.");
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!loaded) return;
-    const timer = window.setTimeout(() => {
-      persistProjects(projects).catch(() =>
-        toast.error("La copie de récupération locale n’a pas pu être actualisée."),
-      );
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [projects, loaded]);
-
-  useEffect(() => {
-    if (!hasUnsavedProjects) return;
-    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = true;
-    };
-    window.addEventListener("beforeunload", warnBeforeLeaving);
-    return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
-  }, [hasUnsavedProjects]);
-
-  useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js").catch(() => undefined);
-    }
-  }, []);
-
-  const updateActiveProject = useCallback(
-    (mutate: (draft: StudioProject) => void) => {
-      if (!activeProjectId) return;
-      setProjects((current) =>
-        current.map((project) => {
-          if (project.id !== activeProjectId) return project;
-          const next = structuredClone(project);
-          mutate(next);
-          next.revision = project.revision + 1;
-          next.updatedAt = new Date().toISOString();
-          return next;
-        }),
-      );
-    },
-    [activeProjectId],
-  );
-
-  const saveProject = useCallback(
-    async (projectId: string) => {
-      const project = projects.find((candidate) => candidate.id === projectId);
-      if (!project) return;
-      try {
-        const savedProject = { ...project, savedRevision: project.revision };
-        await downloadProject(savedProject);
-        setProjects((current) =>
-          current.map((candidate) =>
-            candidate.id === project.id
-              ? {
-                  ...candidate,
-                  savedRevision: Math.max(candidate.savedRevision, project.revision),
-                }
-              : candidate,
-          ),
-        );
-        toast.success(`${project.name} a été sauvegardé.`);
-      } catch {
-        toast.error("La sauvegarde n’a pas pu être créée.");
-      }
-    },
-    [projects],
-  );
-
-  useEffect(() => {
-    const saveWithShortcut = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        if (activeProjectId) void saveProject(activeProjectId);
-      }
-    };
-    window.addEventListener("keydown", saveWithShortcut);
-    return () => window.removeEventListener("keydown", saveWithShortcut);
-  }, [activeProjectId, saveProject]);
-
-  function openProject(project: StudioProject, destination: Section = "dashboard") {
-    setActiveProjectId(project.id);
-    setSection(destination);
-    setSelectedPageId(firstPageId(project));
-    setSelectedCharacterId(project.characters[0]?.id ?? null);
-    setSelectedNoteId(project.notes[0]?.id ?? null);
-  }
-
-  function showHome() {
-    setActiveProjectId(null);
-    setGlobalView("home");
-  }
-
-  function showLibrary() {
-    setActiveProjectId(null);
-    setGlobalView("library");
-  }
-
-  function createProject() {
-    const project = createBlankProject(newProjectName, newProjectType);
-    setProjects((current) => [project, ...current]);
-    setNewProjectName("");
-    setNewProjectType("manga");
-    setCreateDialogOpen(false);
-    openProject(project, "writing");
-    toast.success("Nouveau projet créé.");
-  }
-
-  async function importProject(file: File | undefined) {
-    if (!file) return;
-    try {
-      const { project, media } = await readProjectFile(file);
-      if (media.length) await persistMedia(media);
-      setProjects((current) => {
-        const exists = current.some((candidate) => candidate.id === project.id);
-        return exists
-          ? current.map((candidate) => (candidate.id === project.id ? project : candidate))
-          : [project, ...current];
-      });
-      openProject(project);
-      toast.success(`${project.name} a été importé.`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Import impossible.");
-    } finally {
-      if (importInputRef.current) importInputRef.current.value = "";
-    }
-  }
-
-  async function uploadMedia(files: File[], kind: StudioMedia["kind"]) {
-    if (!activeProjectId || !files.length) return [];
-    const optimizedFiles = kind === "font" ? files : await Promise.all(files.map(optimizeImage));
-    const media = optimizedFiles.map((file) => ({
-      id: createId("media"),
-      projectId: activeProjectId,
-      kind,
-      name: file.name,
-      mimeType: file.type || "application/octet-stream",
-      createdAt: new Date().toISOString(),
-      blob: file,
-    }) satisfies StudioMedia);
-    await persistMedia(media);
-    return media.map((item) => item.id);
-  }
-
-  async function confirmDeleteProject() {
-    if (!deleteTarget) return;
-    await deleteStoredProject(deleteTarget.id).catch(() => undefined);
-    setProjects((current) => current.filter((project) => project.id !== deleteTarget.id));
-    if (activeProjectId === deleteTarget.id) showHome();
-    toast.success(`${deleteTarget.name} a été supprimé de cet appareil.`);
-    setDeleteTarget(null);
-  }
-
-  function openGlobalCharacter(project: StudioProject, character: StudioCharacter) {
-    openProject(project, "characters");
-    setSelectedCharacterId(character.id);
-  }
-
-  return (
-    <SidebarProvider defaultOpen>
-      <div className="studio-shell flex min-h-svh w-full bg-[#0c0b0f] text-[#eeeaf2]">
-        <StudioSidebar
-          activeProject={activeProject}
-          globalView={globalView}
-          section={section}
-          recentProjects={projects.slice(0, 4)}
-          onHome={showHome}
-          onLibrary={showLibrary}
-          onOpenProject={openProject}
-          onSectionChange={setSection}
-          onCreate={() => setCreateDialogOpen(true)}
-        />
-
-        <SidebarInset className="min-w-0 bg-transparent">
-          <StudioTopbar
-            activeProject={activeProject}
-            globalView={globalView}
-            section={section}
-            onHome={showHome}
-            onSave={() => activeProject && void saveProject(activeProject.id)}
-          />
-
-          {!loaded ? (
-            <LoadingView />
-          ) : activeProject ? (
-            <ProjectWorkspace
-              project={activeProject}
-              section={section}
-              selectedPageId={selectedPageId}
-              selectedCharacterId={selectedCharacterId}
-              selectedNoteId={selectedNoteId}
-              onSelectPage={setSelectedPageId}
-              onSelectCharacter={setSelectedCharacterId}
-              onSelectNote={setSelectedNoteId}
-              updateProject={updateActiveProject}
-              uploadMedia={uploadMedia}
-              removeMedia={deleteMedia}
-              onDeleteProject={() => setDeleteTarget(activeProject)}
-            />
-          ) : globalView === "library" ? (
-            <GlobalLibrary projects={projects} onOpenCharacter={openGlobalCharacter} />
-          ) : (
-            <HomeView
-              projects={projects}
-              onCreate={() => setCreateDialogOpen(true)}
-              onImport={() => importInputRef.current?.click()}
-              onOpen={openProject}
-              onDelete={setDeleteTarget}
-              onLibrary={showLibrary}
-            />
-          )}
-        </SidebarInset>
-      </div>
-
-      <input
-        ref={importInputRef}
-        className="hidden"
-        type="file"
-        accept=".zip,.efstudio.zip,application/zip"
-        onChange={(event) => void importProject(event.target.files?.[0])}
-      />
-
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="border-white/10 bg-[#17151d] text-[#eeeaf2]">
-          <DialogHeader>
-            <DialogTitle>Nouveau projet</DialogTitle>
-            <DialogDescription className="text-[#9c96a5]">
-              Choisissez un type par défaut. Chaque page pourra ensuite utiliser un autre type.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4">
-            <Field label="Nom du projet">
-              <Input
-                autoFocus
-                value={newProjectName}
-                placeholder="Mon nouveau projet"
-                className="border-white/10 bg-white/4"
-                onChange={(event) => setNewProjectName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") createProject();
-                }}
-              />
-            </Field>
-            <Field label="Type de projet">
-              <Select value={newProjectType} onValueChange={(value: ProjectType) => setNewProjectType(value)}>
-                <SelectTrigger className="w-full border-white/10 bg-white/4"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {Object.entries(PROJECT_TYPE_LABELS).map(([value, label]) => (
-                    <SelectItem key={value} value={value}>{label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
-          <DialogFooter>
-            <DialogClose asChild><Button variant="ghost">Annuler</Button></DialogClose>
-            <Button className="bg-[#ef4f5f] text-white hover:bg-[#ff6675]" onClick={createProject}>
-              <Plus /> Créer le projet
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <AlertDialogContent className="border-white/10 bg-[#17151d] text-[#eeeaf2]">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Supprimer ce projet de l’appareil ?</AlertDialogTitle>
-            <AlertDialogDescription className="text-[#9c96a5]">
-              « {deleteTarget?.name} », ses images, polices et sa copie de récupération locale seront supprimés. Une archive déjà téléchargée restera intacte.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="border-white/10 bg-transparent">Annuler</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => void confirmDeleteProject()}>Supprimer définitivement</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <Toaster theme="dark" position="bottom-right" richColors />
-    </SidebarProvider>
-  );
-}
-
-function StudioSidebar({
-  activeProject,
-  globalView,
-  section,
-  recentProjects,
-  onHome,
-  onLibrary,
-  onOpenProject,
-  onSectionChange,
-  onCreate,
-}: {
-  activeProject: StudioProject | null;
-  globalView: GlobalView;
-  section: Section;
-  recentProjects: StudioProject[];
-  onHome: () => void;
-  onLibrary: () => void;
-  onOpenProject: (project: StudioProject) => void;
-  onSectionChange: (section: Section) => void;
-  onCreate: () => void;
-}) {
-  return (
-    <Sidebar collapsible="icon" className="border-r border-white/7 bg-[#111015]">
-      <SidebarHeader className="px-3 py-4">
-        <button className="flex items-center gap-3 rounded-xl p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#ef4f5f]" onClick={onHome}>
-         <img src="./icon-192.png" alt=""className="size-9 shrink-0 rounded-xl object-cover"/>
-          <span className="min-w-0 group-data-[collapsible=icon]:hidden">
-            <span className="block truncate text-sm font-bold">Enfer Fatal Studio</span>
-            <span className="block text-[11px] text-[#77717f]">Studio local</span>
-          </span>
-        </button>
-      </SidebarHeader>
-      <SidebarSeparator className="bg-white/7" />
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton tooltip="Accueil" isActive={!activeProject && globalView === "home"} onClick={onHome}><Home /><span>Accueil</span></SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton tooltip="Bibliothèque générale" isActive={!activeProject && globalView === "library"} onClick={onLibrary}><Library /><span>Bibliothèque</span></SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton tooltip="Nouveau projet" onClick={onCreate}><Plus /><span>Nouveau projet</span></SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroup>
-
-        {activeProject ? (
-          <SidebarGroup>
-            <SidebarGroupLabel className="uppercase tracking-[.12em]">{activeProject.name}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {sectionItems.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <SidebarMenuItem key={item.id}>
-                      <SidebarMenuButton tooltip={item.label} isActive={section === item.id} onClick={() => onSectionChange(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ) : (
-          <SidebarGroup>
-            <SidebarGroupLabel className="uppercase tracking-[.12em]">Récents</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {recentProjects.map((project) => (
-                  <SidebarMenuItem key={project.id}>
-                    <SidebarMenuButton tooltip={project.name} onClick={() => onOpenProject(project)}><FileText /><span>{project.name}</span></SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-      </SidebarContent>
-      <SidebarFooter>
-        <div className="flex items-center gap-2 rounded-lg bg-white/3 p-2 text-xs text-[#77717f] group-data-[collapsible=icon]:justify-center">
-          <span className="size-2 shrink-0 rounded-full bg-[#58c68a]" /><span className="group-data-[collapsible=icon]:hidden">Copie locale active</span>
-        </div>
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
-  );
-}
-
-function StudioTopbar({
-  activeProject,
-  globalView,
-  section,
-  onHome,
-  onSave,
-}: {
-  activeProject: StudioProject | null;
-  globalView: GlobalView;
-  section: Section;
-  onHome: () => void;
-  onSave: () => void;
-}) {
-  const isDirty = activeProject ? activeProject.revision !== activeProject.savedRevision : false;
-  const sectionName = sectionItems.find((item) => item.id === section)?.label;
-  return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-white/7 bg-[#0c0b0f]/92 px-4 backdrop-blur-xl sm:px-6">
-      <SidebarTrigger className="text-[#aaa4b4]" />
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <button className="text-[#77717f] hover:text-white" onClick={onHome}>Projets</button>
-        {activeProject ? (
-          <>
-            <ChevronRight className="size-4 text-[#4e4953]" />
-            <span className="max-w-40 truncate font-medium text-[#dcd7e3] sm:max-w-none">{activeProject.name}</span>
-            <ChevronRight className="hidden size-4 text-[#4e4953] sm:block" />
-            <span className="hidden text-[#77717f] sm:block">{sectionName}</span>
-          </>
-        ) : globalView === "library" ? (
-          <><ChevronRight className="size-4 text-[#4e4953]" /><span className="text-[#dcd7e3]">Bibliothèque</span></>
-        ) : null}
-      </div>
-      <div className="ml-auto flex items-center gap-3">
-        {activeProject && (
-          <>
-            <span className={`hidden items-center gap-2 text-xs sm:flex ${isDirty ? "text-[#e6b35f]" : "text-[#7fc99c]"}`}>
-              <span className={`size-1.5 rounded-full ${isDirty ? "bg-[#e6b35f]" : "bg-[#58c68a]"}`} />
-              {isDirty ? "Non enregistré" : "Enregistré"}
-            </span>
-            <Button size="sm" className="bg-[#ef4f5f] text-white hover:bg-[#ff6675]" onClick={onSave}><Save /><span className="hidden sm:inline">Sauvegarder</span></Button>
-          </>
-        )}
-      </div>
-    </header>
-  );
 }
 
 export function LoadingView() {
