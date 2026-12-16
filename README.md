@@ -1,6 +1,6 @@
-# Enfer Fatal Studio 0.2.0 — Technical Renaissance
+# Enfer Fatal Studio 0.4.0 — Core Renaissance
 
-Version de test. Lire [le rapport](docs/Renaissance-0.2.0.md) et [le journal](CHANGELOG.md). Ouvrir ce dossier dans VS Code, utiliser Bash (sous Windows : WSL), installer Node 22.13+ et npm. Tester sur une copie de vos données, hors production. Ne pas pousser sur main avant validation : le workflow publie automatiquement.
+Version de test. Utiliser localhost ou HTTPS avec Web Locks et IndexedDB. Ne jamais essayer cette version sur l’origine de production. Exporter d’abord une copie EFS depuis la 0.2.0 ; ne pas ouvrir les deux versions sur la même origine. Le bouton Sauvegardes permet de gérer les points et de sélectionner les projets d’un fichier. Les conflits d’identifiants sont refusés. Les points ne sont pas inclus dans le fichier téléchargé. Lire [le rapport Core](docs/Core-Renaissance-0.4.0.md) et [le journal](CHANGELOG.md). Ouvrir ce dossier dans VS Code, utiliser Bash (sous Windows : WSL), installer Node 22.13+ et npm. Tester sur une copie de vos données, hors production. Ne pas pousser sur main avant validation : le workflow publie automatiquement.
 
 Prototype d’un studio d’écriture local-first conçu pour GitHub Pages. Les projets
 sont conservés dans le navigateur et peuvent être sauvegardés dans une archive
@@ -29,7 +29,7 @@ globale `.efs` ou `.zip`.
 - état `Enregistré` / `Non enregistré` ;
 - avertissement du navigateur avant de quitter avec des changements non sauvegardés ;
 - sauvegarde globale de tous les projets dans un fichier `.efs` non compressé ou `.zip` ;
-- écran d’ouverture proposant un fichier du PC, un espace vide ou la copie locale de secours ;
+- reprise automatique de l’espace local, gestionnaire de récupération et ouverture de fichiers du PC ;
 - bouton et état de sauvegarde toujours visibles, avec raccourci configurable ;
 - paramètres inclus dans la sauvegarde : format, nom, thèmes, zoom, sons et raccourcis ;
 - gestion globale des polices intégrées et personnalisées ;
@@ -48,6 +48,10 @@ globale `.efs` ou `.zip`.
 
 La copie IndexedDB sert uniquement à récupérer le travail sur le même appareil.
 Une archive ZIP téléchargée reste la sauvegarde de référence.
+
+## Reprendre ou changer d’espace
+
+Cliquer sur Sauvegardes dans la barre du haut, hors mode focus. Choisir un fichier externe pour l’examiner ; cocher des projets et choisir Ajouter ou confirmer un remplacement global. Une sélection ne fusionne pas deux versions du même projet. Pour retrouver le choix initial, Fermer l’espace sans l’effacer. La réouverture automatique concerne le contenu de l’espace, pas nécessairement son onglet actif.
 
 ## Lancer le projet
 

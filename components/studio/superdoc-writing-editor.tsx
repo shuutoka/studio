@@ -16,19 +16,14 @@ import {
 } from "@/lib/studio-db";
 import { createSuperDocFrenchProofingProvider } from "@/lib/writing-proofing";
 import {
-  createId, PAGE_FORMATS, STANDARD_FONTS, type StudioSettings, type StudioVolume,
+  createId, PAGE_FORMATS, STANDARD_FONTS, 
   type WritingDrawingStroke, type WritingLanguage,
 } from "@/lib/studio";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 
-export type WritingDocumentSnapshot = {
-  text: string;
-  html: string;
-  pageCount: number;
-  outline: Array<{ level: number; label: string }>;
-};
+import {stablePageCount,type DocumentViewProps} from "@/lib/document-engine";
 
 const STUDIO_SUPERDOC_UI = {
   toolbar: {
@@ -84,19 +79,7 @@ export function SuperDocWritingEditor({
   commentsVisible,
   drawingTool,
   onAddDrawing,
-}: {
-  projectId: string;
-  volume: StudioVolume;
-  settings: StudioSettings;
-  documentBlob: Blob;
-  navigationTarget?: { text: string; token: number } | null;
-  onSnapshot: (snapshot: WritingDocumentSnapshot) => void;
-  onError: (message: string) => void;
-  active: boolean;
-  commentsVisible: boolean;
-  drawingTool: { enabled: boolean; color: string; size: number };
-  onAddDrawing: (stroke: WritingDrawingStroke) => void;
-}) {
+}: DocumentViewProps) {
   const editorRef = useRef<SuperDocRef>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const saveTimerRef = useRef<number | null>(null);
@@ -108,6 +91,7 @@ export function SuperDocWritingEditor({
   const replayingNativePageBreakRef = useRef(false);
   const pageBreakShortcutRef = useRef(settings.shortcuts.pageBreak);
   const sessionStateRef = useRef<StoredWritingSession | null>(null);
+  const persistedPosition=useRef("");
   const sessionSaveTimerRef = useRef<number | null>(null);
   const sessionRestoreFrameRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
@@ -151,7 +135,7 @@ export function SuperDocWritingEditor({
   const proofingConfig = useMemo<NonNullable<SuperDocConfig["proofing"]>>(() => ({
     enabled: true,
     provider: proofingController.provider,
-    defaultLanguage: "fr-FR",
+    defaultLanguage: volume.documentLanguage,
     debounceMs: 1_200,
     maxSuggestions: 4,
     visibleFirst: true,
@@ -164,7 +148,7 @@ export function SuperDocWritingEditor({
       proofingErrorShownRef.current = true;
       onErrorRef.current(error.message || "Le correcteur orthographique n’est pas disponible.");
     },
-  }), [proofingController]);
+  }), [proofingController,volume.documentLanguage]);
 
   const editorUi = useMemo(() => ({
     ...STUDIO_SUPERDOC_UI,
@@ -199,7 +183,10 @@ export function SuperDocWritingEditor({
       id: `${projectId}:${volume.id}`,
       updatedAt: new Date().toISOString(),
     };
-    await persistWritingSession(state).catch(() => onErrorRef.current("Position non enregistrée sur cet appareil."));
+    const key=JSON.stringify(state);
+    if(persistedPosition.current===key)return;
+    try{await persistWritingSession(state);persistedPosition.current=key;}
+    catch{onErrorRef.current("Position non enregistrée sur cet appareil.");}
   }, [projectId, volume.id]);
 
   const scheduleSessionStateSave = useCallback(() => {
@@ -210,12 +197,41 @@ export function SuperDocWritingEditor({
     }, 450);
   }, [saveSessionState]);
 
+  const changes = useRef(0);
+  const committed = useRef(0);
+  useEffect(()=>{
+    const shell=shellRef.current;
+    if(!shell||!ready||!active||drawingTool.enabled||!volume.spellcheckEnabled)return;
+    let timer=0, x=0,y=0;
+    const cancel=()=>window.clearTimeout(timer);
+    const down=(event:PointerEvent)=>{
+      cancel();
+      if(event.pointerType!=="touch"||!event.isPrimary||!(event.target instanceof Element)||!event.target.closest(".superdoc-page"))return;
+      x=event.clientX;y=event.clientY;
+      timer=window.setTimeout(()=>{
+        const target=document.elementFromPoint(x,y);
+        if(target&&shell.contains(target))target.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:x,clientY:y,button:2}));
+      },600);
+    };
+    const move=(e:PointerEvent)=>{if(Math.hypot(e.clientX-x,e.clientY-y)>9)cancel();};
+    shell.addEventListener("pointerdown",down,true);
+    shell.addEventListener("pointermove",move,true);
+    for(const name of ["pointerup","pointercancel","scroll","contextmenu"])shell.addEventListener(name,cancel,true);
+    return ()=>{
+      cancel();shell.removeEventListener("pointerdown",down,true);shell.removeEventListener("pointermove",move,true);
+      for(const name of ["pointerup","pointercancel","scroll","contextmenu"])shell.removeEventListener(name,cancel,true);
+    };
+  },[active,ready,drawingTool.enabled,volume.spellcheckEnabled]);
+
   const capture = useCallback(async () => {
+    if (changes.current === committed.current) return;
     const instance = editorRef.current?.getInstance();
     if (!instance) throw new Error("Éditeur indisponible.");
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     setSaving(true);
     const operation = captureQueueRef.current.then(async () => {
+      const version = changes.current;
+      if (version === committed.current) return;
       const blob = await instance.export({ exportType: ["docx"], triggerDownload: false });
       const rawHtml = await Promise.resolve(instance.activeEditor?.getHTML?.());
       const html = normalizeEditorHtml(rawHtml);
@@ -227,7 +243,7 @@ export function SuperDocWritingEditor({
         () => fallbackText,
       );
       const pageCount = shellRef.current?.getClientRects().length
-        ? getSuperDocPageCount(instance, shellRef.current)
+        ? getSuperDocPageCount(instance, shellRef.current,lastMetadataRef.current.pageCount)
         : lastMetadataRef.current.pageCount;
       const outline = await extractDocxOutline(blob).catch(() => volume.documentOutline);
       const serializedOutline = JSON.stringify(outline);
@@ -242,8 +258,10 @@ export function SuperDocWritingEditor({
         lastMetadataRef.current = { text, html, pageCount, outline: serializedOutline, engine: "superdoc" };
         onSnapshot({ text, html, pageCount, outline });
       }
+      committed.current = version;
       setFailed(false);
-      setSaved(true);
+      setSaved(changes.current === version);
+      if (changes.current === version) window.dispatchEvent(new CustomEvent("studio-committed",{detail:volume.id}));
       window.setTimeout(() => setSaved(false), 1_500);
     }).catch((error) => {
       setFailed(true);
@@ -256,9 +274,12 @@ export function SuperDocWritingEditor({
   }, [onError, onSnapshot, projectId, volume.documentOutline, volume.id, volume.title]);
 
   const scheduleCapture = useCallback(() => {
+    changes.current++;
+    setSaved(false);
+    window.dispatchEvent(new CustomEvent("studio-dirty",{detail:volume.id}));
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => void capture().catch(() => undefined), 900);
-  }, [capture]);
+  }, [capture,volume.id]);
 
   const printEditor = useCallback((documentTitle: string) => {
     const shell = shellRef.current;
@@ -329,11 +350,14 @@ export function SuperDocWritingEditor({
     const onScroll = () => scheduleSessionStateSave();
     shell.addEventListener("scroll", onScroll, true);
     const interval = window.setInterval(() => void saveSessionState(), 5_000);
+    const hide=()=>{if(document.hidden){void saveSessionState();void capture().catch(()=>undefined);}};
+    document.addEventListener("visibilitychange",hide);
     return () => {
       shell.removeEventListener("scroll", onScroll, true);
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange",hide);
     };
-  }, [active, ready, saveSessionState, scheduleSessionStateSave]);
+  }, [active, ready, saveSessionState, scheduleSessionStateSave,capture]);
 
   useEffect(() => () => { void saveSessionState(); }, [saveSessionState]);
 
@@ -407,11 +431,11 @@ export function SuperDocWritingEditor({
         const instance = editorRef.current?.getInstance();
         if (!instance) throw new Error("L’éditeur n’est pas prêt.");
         const blob = await instance.export({ exportType: ["docx"], triggerDownload: false });
-        const pageCount = getSuperDocPageCount(instance, shellRef.current);
+        const pageCount = getSuperDocPageCount(instance, shellRef.current,lastMetadataRef.current.pageCount);
         const updated = await applyDocxFooter(blob, type, text, format, pageCount);
         await Promise.resolve(instance.ui.document.replaceFile(updated));
         await persistWritingDocument(projectId, volume.id, volume.title, updated);
-        window.setTimeout(() => void capture().catch(() => undefined), 120);
+        scheduleCapture();
       },
       applyPageFormat: async (format) => {
         const instance = editorRef.current?.getInstance();
@@ -420,7 +444,7 @@ export function SuperDocWritingEditor({
         const updated = await applyDocxPageFormat(blob, format);
         await Promise.resolve(instance.ui.document.replaceFile(updated));
         await persistWritingDocument(projectId, volume.id, volume.title, updated);
-        window.setTimeout(() => void capture().catch(() => undefined), 160);
+        scheduleCapture();
       },
       applyLanguage: async (language: WritingLanguage, scope) => {
         const instance = editorRef.current?.getInstance();
@@ -443,10 +467,10 @@ export function SuperDocWritingEditor({
         const updated = await applyDocxLanguage(blob, language);
         await Promise.resolve(instance.ui.document.replaceFile(updated));
         await persistWritingDocument(projectId, volume.id, volume.title, updated);
-        window.setTimeout(() => void capture().catch(() => undefined), 160);
+        scheduleCapture();
       },
     });
-  }, [capture, printEditor, projectId, ready, saveSessionState, volume.documentDrawings, volume.id, volume.pageFormat, volume.title]);
+  }, [capture, scheduleCapture, printEditor, projectId, ready, saveSessionState, volume.documentDrawings, volume.id, volume.pageFormat, volume.title]);
 
   useEffect(() => {
     proofingController.setDefaultLanguage(volume.documentLanguage);
@@ -670,12 +694,27 @@ export function SuperDocWritingEditor({
       });
     };
     document.addEventListener("click", restoreFocusAfterStyle, true);
-    const stopObservingPageMetrics = observeSuperDocPageMetrics(superdoc, scheduleCapture);
+    let metricTimer=0;
+    const syncPages=()=>{
+      window.clearTimeout(metricTimer);
+      metricTimer=window.setTimeout(()=>{
+        const shell=shellRef.current;
+        if(!shell?.getClientRects().length||changes.current!==committed.current)return;
+        const previous=lastMetadataRef.current;
+        const count=getSuperDocPageCount(superdoc,shell,previous.pageCount);
+        if(count===previous.pageCount||previous.engine!=="superdoc")return;
+        lastMetadataRef.current={...previous,pageCount:count};
+        onSnapshot({text:previous.text,html:previous.html,pageCount:count,outline:JSON.parse(previous.outline)});
+      },300);
+    };
+    syncPages();
+    const stopObservingPageMetrics = observeSuperDocPageMetrics(superdoc,syncPages);
 
     commandCleanupRef.current = [
       textCommand,
       stopObservingSelection,
       stopObservingPageMetrics,
+      ()=>window.clearTimeout(metricTimer),
       () => shell?.removeEventListener("keydown", interceptPageBreak, true),
       () => {
         document.removeEventListener("click", restoreFocusAfterStyle, true);
@@ -807,8 +846,7 @@ export function SuperDocWritingEditor({
           setReady(true);
           // Fixed zoom plus toolbar overflow avoids the continuous resize loop.
           superdoc.ui.zoom.set(90);
-          window.setTimeout(() => void capture().catch(() => undefined), 120);
-          window.setTimeout(() => void capture().catch(() => undefined), 800);
+          if (volume.documentEngine !== "superdoc") scheduleCapture();
         }}
         onEditorUpdate={scheduleCapture}
         onContentError={() => onError("SuperDoc n’a pas pu lire le contenu de ce DOCX.")}
@@ -1207,14 +1245,14 @@ function getPageMetricsHost(superdoc: SuperDocInstance): PageMetricsHost | null 
   return activeEditor?.host ?? null;
 }
 
-function getSuperDocPageCount(superdoc: SuperDocInstance, shell: HTMLElement | null) {
+function getSuperDocPageCount(superdoc: SuperDocInstance, shell: HTMLElement | null,previous=1) {
   try {
     const count = getPageMetricsHost(superdoc)?.getPageMetricsSnapshot?.().pages?.length ?? 0;
     if (count > 0) return count;
   } catch {
     // Le comptage DOM ci-dessous reste disponible si les métriques ne sont pas prêtes.
   }
-  return Math.max(1, shell ? getRenderedSuperDocPages(shell).length : 0);
+  return stablePageCount(undefined,shell ? getRenderedSuperDocPages(shell).length : 0,previous);
 }
 
 function observeSuperDocPageMetrics(superdoc: SuperDocInstance, listener: () => void) {

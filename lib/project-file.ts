@@ -1,10 +1,9 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
+import {migratePortable,verifyZip} from "./migrations/portable";
 import { loadAllMedia } from "@/lib/studio-db";
 import {
   createDefaultSettings,
-  normalizeImportedProject,
-  normalizeProject,
   normalizeSettings,
   type StudioMedia,
   type StudioProject,
@@ -15,6 +14,7 @@ import { writingDocumentMediaId } from "@/lib/writing-document-id";
 type ManifestMedia = Omit<StudioMedia, "blob"> & { path: string };
 
 export type StudioBackup = {
+  report?:string[];
   projects: StudioProject[];
   settings: StudioSettings;
   media: StudioMedia[];
@@ -39,7 +39,7 @@ export async function downloadStudioBackup(
   downloadBlob(backup.blob, backup.filename);
 }
 
-function referencedIds(projects: StudioProject[], settings: StudioSettings) {
+export function referencedIds(projects: StudioProject[], settings: StudioSettings) {
   const referencedMediaIds = new Set([
     ...settings.customFonts.map((font) => font.mediaId),
     ...projects.flatMap((project) => project.bannerMediaId ? [project.bannerMediaId] : []),
@@ -60,7 +60,7 @@ function referencedIds(projects: StudioProject[], settings: StudioSettings) {
   return referencedMediaIds;
 }
 
-function checkResources({ projects, settings, media }: StudioBackup) {
+export function checkResources({ projects, settings, media }: StudioBackup) {
   function unique(ids: string[]) {
     if (ids.some(id => !id?.trim()) || new Set(ids).size !== ids.length) {
       throw new Error("Identifiants absents ou en double dans la sauvegarde.");
@@ -86,20 +86,25 @@ function checkResources({ projects, settings, media }: StudioBackup) {
   return { projects, settings, media };
 }
 
+export async function collectBackup(projects: StudioProject[],settings: StudioSettings, all?:StudioMedia[]) {
+  const ids=referencedIds(projects,settings);
+  const owners=new Set(projects.map(p=>p.id));
+  const media=(all ?? await loadAllMedia()).filter(item=>ids.has(item.id) ||
+    (owners.has(item.projectId) && item.kind!=="writing-docx")).sort((a,b)=>a.id.localeCompare(b.id));
+  return checkResources({projects,settings,media});
+}
+
 export async function createStudioBackup(
   projects: StudioProject[],
   settings: StudioSettings,
   outputExtension: "efs" | "zip" = settings.backupExtension,
 ) {
-  const referencedMediaIds = referencedIds(projects, settings);
-  const owners = new Set(projects.map(project => project.id));
-  const media = (await loadAllMedia()).filter((item) =>
-    referencedMediaIds.has(item.id) || (owners.has(item.projectId) && item.kind !== "writing-docx"));
-  checkResources({ projects, settings, media });
+  const {media}=await collectBackup(projects,settings);
   const mediaEntries: Record<string, Uint8Array> = {};
   const manifestMedia: ManifestMedia[] = [];
 
   for (const item of media) {
+    if(/[\\/]/.test(item.id))throw new Error("Identifiant de ressource invalide.");
     const path = `media/${item.id}-${safeFilename(item.name)}`;
     mediaEntries[path] = new Uint8Array(await item.blob.arrayBuffer());
     manifestMedia.push({
@@ -157,13 +162,15 @@ export async function readStudioBackup(file: File): Promise<StudioBackup> {
   try {
     const names = new Set<string>();
     let total = 0;
-    archive = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter(entry) {
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    archive = unzipSync(bytes, { filter(entry) {
       total += entry.originalSize;
       checkCapacity(names.size + 1, total);
       if (names.has(entry.name)) throw new RangeError("Entrée en double dans la sauvegarde.");
       names.add(entry.name);
       return true;
     } });
+    verifyZip(bytes,archive);
   } catch (error) {
     if (error instanceof RangeError) throw error;
     throw new Error("Le fichier n’est pas une archive EFS ou ZIP valide.");
@@ -181,6 +188,21 @@ export async function readStudioBackup(file: File): Promise<StudioBackup> {
   if (manifest.formatVersion !== undefined && (!Number.isInteger(manifest.formatVersion) || manifest.formatVersion > 14 || manifest.formatVersion < 1)) {
     throw new Error("Version de sauvegarde incompatible.");
   }
+  for(const entry of manifest.media??[]){
+    if(entry.kind!=="writing-docx"&&!entry.id?.startsWith("writing-docx-"))continue;
+    const doc=archive[entry.path];
+    if(!doc) throw new Error("DOCX manquant : "+entry.name);
+    let total=0;
+    try{
+      const parts=unzipSync(doc,{filter(file){
+        total+=file.originalSize;checkCapacity(1,total);return true;
+      }});
+      verifyZip(doc,parts);
+      if(!parts["word/document.xml"]?.length||!parts["[Content_Types].xml"]?.length)throw new Error();
+    }catch{throw new Error("DOCX interne illisible : "+entry.name);}
+  }
+  const version=manifest.formatVersion??1;
+  const report=[manifest.format==="enfer-fatal-studio"?"Archive historique .efstudio.zip":"EFS v"+version,"CRC vérifiés", (manifest.media?.length??0)+" ressources"];
   if (manifest.format === "enfer-fatal-studio-backup") {
     const studioFile = archive["studio.json"];
     if (!studioFile) throw new Error("Les données globales du Studio sont manquantes.");
@@ -188,16 +210,16 @@ export async function readStudioBackup(file: File): Promise<StudioBackup> {
     if (!Array.isArray(data.projects) || (manifest.projectCount !== undefined && manifest.projectCount !== data.projects.length)) {
       throw new Error("Liste de projets incomplète.");
     }
-    const projects = data.projects.map(normalizeProject);
+    const projects = migratePortable(data.projects,version,report);
     const settings = mergeLegacyFonts(projects, normalizeSettings(data.settings));
-    return checkResources({ projects, settings, media: readMedia(archive, manifest.media ?? []) });
+    return { ...checkResources({ projects, settings, media: readMedia(archive, manifest.media ?? []) }),report };
   }
 
   // Compatibility with the previous one-project .efstudio.zip format.
   if (manifest.format === "enfer-fatal-studio" && archive["project.json"]) {
-    const project = normalizeImportedProject(JSON.parse(strFromU8(archive["project.json"])));
+    const project = migratePortable([JSON.parse(strFromU8(archive["project.json"]))],version,report)[0];
     const settings = mergeLegacyFonts([project], createDefaultSettings());
-    return checkResources({ projects: [project], settings, media: readMedia(archive, manifest.media ?? []) });
+    return { ...checkResources({ projects: [project], settings, media: readMedia(archive, manifest.media ?? []) }),report };
   }
 
   throw new Error("Ce fichier n’est pas une sauvegarde Enfer Fatal Studio reconnue.");
@@ -214,7 +236,10 @@ function mergeLegacyFonts(projects: StudioProject[], settings: StudioSettings) {
 }
 
 function readMedia(archive: Record<string, Uint8Array>, entries: ManifestMedia[]) {
+  const seen=new Set<string>();
   return entries.flatMap((item) => {
+    if(!item.path?.startsWith("media/")||seen.has(item.path))throw new Error("Chemin de ressource invalide ou dupliqué.");
+    seen.add(item.path);
     const bytes = archive[item.path];
     if (!bytes) throw new Error("Ressource manquante : " + item.path);
     const payload = new Uint8Array(bytes.byteLength);
@@ -231,7 +256,30 @@ function readMedia(archive: Record<string, Uint8Array>, entries: ManifestMedia[]
   });
 }
 
-function downloadBlob(blob: Blob, filename: string) {
+export async function mergeProjects(current:StudioBackup,incoming:StudioBackup,ids:string[]){
+  const selected=incoming.projects.filter(p=>ids.includes(p.id));
+  if(!selected.length||selected.some(p=>current.projects.some(q=>p.id===q.id)))
+    throw new Error("Projet déjà présent ou sélection vide. Aucun remplacement.");
+  const part=await collectBackup(selected,incoming.settings,incoming.media);
+  const media=[...current.media];
+  for(const item of part.media){
+    const same=media.find(m=>m.id===item.id);
+    if(!same){media.push(item);continue;}
+    const bytes=new Uint8Array(await item.blob.arrayBuffer());
+    const other=new Uint8Array(await same.blob.arrayBuffer());
+    if(bytes.length!==other.length||bytes.some((v,i)=>v!==other[i]))
+      throw new Error("Conflit de ressources : "+item.name);
+  }
+  const projects=[...current.projects,...selected];
+  const settings=mergeLegacyFonts(selected,structuredClone(current.settings));
+  for(const font of incoming.settings.customFonts){
+    if(!settings.customFonts.some(f=>f.mediaId===font.mediaId))settings.customFonts.push(font);
+  }
+  settings.revision++;
+  return checkResources({projects,settings,media});
+}
+
+export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;

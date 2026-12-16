@@ -89,7 +89,7 @@ export function WritingDocumentControls({
   const [applyingFooter, setApplyingFooter] = useState(false);
   const [characterQuery, setCharacterQuery] = useState("");
   const [applyingPageFormat, setApplyingPageFormat] = useState(false);
-  const [language, setLanguage] = useState<WritingLanguage>(volume.documentLanguage);
+  const [language, setLanguage] = useState<WritingLanguage>("fr-FR");
   const [applyingLanguage, setApplyingLanguage] = useState<"document" | "selection" | null>(null);
   const [personalWord, setPersonalWord] = useState("");
 
@@ -99,7 +99,7 @@ export function WritingDocumentControls({
     setFooterType(volume.footerType);
     setFooterText(volume.footerText);
     setFooterFormat(footerFormatForType(volume.footerType, volume.footerFormat));
-    setLanguage(volume.documentLanguage);
+    setLanguage("fr-FR");
     setPersonalWord("");
   }, [volume.documentLanguage, volume.footerFormat, volume.footerText, volume.footerType, volume.id]);
 
@@ -189,13 +189,13 @@ export function WritingDocumentControls({
           <PopoverHeader className="mb-4"><PopoverTitle>Correction orthographique</PopoverTitle></PopoverHeader>
           <div className="grid gap-3">
             <div className="flex items-center justify-between gap-4 rounded-lg border border-white/8 bg-black/15 p-3">
-              <div><p className="text-xs font-medium text-white">Correction automatique</p><p className="mt-0.5 text-[11px] leading-4 text-[#77717f]">Soulignement et suggestions pour ce volume.</p></div>
-              <Switch checked={volume.spellcheckEnabled} onCheckedChange={onSpellcheckEnabledChange} aria-label="Activer la correction orthographique" />
+              <div><p className="text-xs font-medium text-white">Suggestions locales</p><p className="mt-0.5 text-[11px] leading-4 text-[#77717f]">Soulignement et suggestions pour ce volume.</p></div>
+              <Switch checked={volume.spellcheckEnabled && volume.documentLanguage==="fr-FR"} disabled={volume.documentLanguage!=="fr-FR"} onCheckedChange={onSpellcheckEnabledChange} aria-label="Activer la correction orthographique" />
             </div>
             <label className="grid gap-1.5 text-xs text-[#aaa4b4]">Langue
               <Select value={language} onValueChange={(value: WritingLanguage) => setLanguage(value)}>
                 <SelectTrigger className="w-full border-white/10 bg-black/20"><SelectValue /></SelectTrigger>
-                <SelectContent>{WRITING_LANGUAGES.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+                <SelectContent>{WRITING_LANGUAGES.filter(item=>item.value==="fr-FR").map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
               </Select>
             </label>
             <div className="grid gap-2 sm:grid-cols-2">
@@ -210,7 +210,7 @@ export function WritingDocumentControls({
               </form>
               {settings.personalDictionary[language].length > 0 && <div className="mt-2 flex max-h-24 flex-wrap gap-1 overflow-y-auto">{settings.personalDictionary[language].map((word) => <button key={word.toLocaleLowerCase(language)} type="button" title={`Retirer ${word} du dictionnaire`} className="rounded-full border border-white/8 bg-white/4 px-2 py-1 text-[10px] text-[#bbb5c2] hover:border-[#ef6977]/40 hover:text-white" onClick={() => onRemovePersonalWord(language, word)}>{word} ×</button>)}</div>}
             </div>
-            <p className="text-[11px] leading-4 text-[#77717f]">Le correcteur français fonctionne hors ligne. SuperDoc souligne les fautes et applique seul les propositions choisies par clic droit. Les autres langues restent enregistrées dans le DOCX mais ne sont pas encore corrigées.</p>
+            <p className="text-[11px] leading-4 text-[#77717f]">Le correcteur français fonctionne hors ligne. SuperDoc souligne les fautes et applique seul les propositions choisies par clic droit. Appui long sur mobile. Les autres langues du DOCX sont conservées sans dictionnaire.</p>
           </div>
         </PopoverContent>
       </Popover>

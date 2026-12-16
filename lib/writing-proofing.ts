@@ -44,6 +44,14 @@ export function createSuperDocFrenchProofingProvider(
     return request;
   };
 
+  function invalidate(){
+    for(const id of pending.keys()){
+      const request=settle(id);
+      worker?.postMessage({type:"cancel",id});
+      request?.resolve({issues:[]});
+    }
+  }
+
   const ensureWorker = () => {
     if (worker) return worker;
     if (typeof Worker === "undefined") throw new Error("Le correcteur local n’est pas disponible dans ce navigateur.");
@@ -100,13 +108,13 @@ export function createSuperDocFrenchProofingProvider(
     getCapabilities: () => ({
       issueKinds: ["spelling"],
       supportsSuggestions: true,
-      supportsMultipleLanguages: true,
+      supportsMultipleLanguages: false,
       supportsBatching: true,
       requiresNetwork: false,
     }),
     check,
     dispose: () => {
-      pending.forEach((request) => request.resolve({ issues: [] }));
+      invalidate();
       pending.clear();
       worker?.terminate();
       worker = null;
@@ -125,9 +133,13 @@ export function createSuperDocFrenchProofingProvider(
       pending.set(id, { resolve: () => resolve(), reject });
       activeWorker.postMessage({ type: "preload", id, baseUrl: proofingBaseUrl() });
     }),
-    setDefaultLanguage: (language) => { defaultLanguage = language; },
-    setEnabled: (value) => { enabled = value; },
-    setPersonalDictionary: (dictionary) => { personalWords = [...dictionary["fr-FR"]]; },
+    setDefaultLanguage: (language) => { if(language!==defaultLanguage)invalidate(); defaultLanguage = language; },
+    setEnabled: (value) => { if(!value){invalidate();worker?.terminate();worker=null;} enabled = value; },
+    setPersonalDictionary: (dictionary) => {
+      const words=dictionary["fr-FR"];
+      if(words.length!==personalWords.length||words.some((w,i)=>w!==personalWords[i]))invalidate();
+      personalWords=[...words];
+    },
   };
 }
 

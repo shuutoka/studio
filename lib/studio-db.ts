@@ -28,7 +28,7 @@ function writingSessionId(projectId: string, volumeId: string) {
   return `${projectId}:${volumeId}`;
 }
 
-function openDatabase(): Promise<IDBDatabase> {
+export function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     request.onupgradeneeded = () => {
@@ -87,6 +87,7 @@ export async function persistWorkspace(projects: StudioProject[], settings: Stud
     try {
       projects.forEach(project => tx.objectStore(PROJECT_STORE).put(project));
       tx.objectStore(SETTINGS_STORE).put(settings);
+      tx.objectStore(SETTINGS_STORE).put({id:"local-time", value:Date.now()});
     } catch (error) {
       tx.abort();
       reject(error);
@@ -138,7 +139,7 @@ export async function persistMedia(media: StudioMedia | StudioMedia[]) {
     const transaction = database.transaction(MEDIA_STORE, "readwrite");
     const store = transaction.objectStore(MEDIA_STORE);
     items.forEach((item) => store.put(item));
-    transaction.oncomplete = () => { database.close(); resolve(); };
+    transaction.oncomplete = () => { database.close(); if(typeof window!=="undefined") window.dispatchEvent(new Event("studio-media")); resolve(); };
     transaction.onabort = () => { database.close(); reject(transaction.error); };
   });
 }
@@ -243,6 +244,7 @@ export async function replaceLocalStudio(
         for (const project of next.projects) projects.put(project);
         for (const item of next.media) media.put(item);
         settings.put(next.settings);
+        settings.put({id:"local-time", value:Date.now()});
       } catch (error) {
         tx.abort();
         reject(error);

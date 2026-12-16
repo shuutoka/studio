@@ -263,7 +263,7 @@ test("renders the legal notice and requires feedback privacy consent", async () 
   assert.match(app, /globalView === "legal"/);
   assert.match(settingsView, /privacyAccepted/);
   assert.match(settingsView, /J’accepte que les informations saisies/);
-  assert.match(serviceWorker, /enfer-fatal-studio-renaissance-0\.2\.0/);
+  assert.match(serviceWorker, /enfer-fatal-studio-renaissance-0\.4\.0/);
 });
 
 test("ships the native SuperDoc writing workspace and embeds documents in EFS backups", async () => {
@@ -274,7 +274,7 @@ test("ships the native SuperDoc writing workspace and embeds documents in EFS ba
   const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 
   assert.equal(packageJson.dependencies["@superdoc/react"], "^2.18.0");
-  assert.match(workspace, /SuperDocWritingEditor/);
+  assert.match(workspace, /engine\.View/);
   assert.doesNotMatch(workspace, /<RichTextEditor/);
   assert.match(superdocEditor, /excludeItems/);
   assert.match(superdocEditor, /"ai"/);
@@ -372,7 +372,7 @@ test("reconnects Writing 2.1 to Studio preferences and native DOCX metadata", as
   assert.doesNotMatch(controls, /Thème du Studio/);
   assert.doesNotMatch(workspace, /onThemeChange/);
   assert.match(workspace, /volume\.documentOutline = snapshot\.outline/);
-  assert.match(workspace, /ensureStudioDocxStyles/);
+  assert.match(workspace, /engine\.open/);
   assert.match(docx, /extractDocxOutline/);
   assert.match(docx, /applyDocxFooter/);
   assert.match(docx, /applyDocxPageFormat/);
@@ -460,7 +460,7 @@ test("uses native SuperDoc proofing with a read-only local French provider", asy
   assert.match(dashboard, /Modifier le projet/);
   assert.match(workspace, /onOpenSettings/);
   assert.match(controls, /Correction orthographique/);
-  assert.match(controls, /Correction automatique/);
+  assert.match(controls, /Suggestions locales/);
   assert.match(controls, /Tout le volume/);
   assert.match(controls, /Sélection/);
   assert.match(controls, /Dictionnaire personnel/);

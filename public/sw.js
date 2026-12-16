@@ -1,4 +1,4 @@
-const CACHE_NAME = "enfer-fatal-studio-renaissance-0.2.0";
+const CACHE_NAME = "enfer-fatal-studio-renaissance-0.4.0";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {

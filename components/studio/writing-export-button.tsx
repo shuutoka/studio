@@ -13,7 +13,8 @@ import type { StudioProject } from "@/lib/studio";
 import {
   getManuscriptFilename, getManuscriptPageCount,
 } from "@/lib/writing-export";
-import { exportNativeWriting, type NativeWritingExportFormat } from "@/lib/writing-native-export";
+import {engine} from "./document-adapter";
+import { type NativeWritingExportFormat } from "@/lib/writing-native-export";
 
 export function WritingExportButton({
   project, initialVolumeId, compact = false,
@@ -41,7 +42,7 @@ export function WritingExportButton({
   async function startExport() {
     if (!selectedVolumeId) return;
     try {
-      const result = await exportNativeWriting(project, selectedVolumeId, format);
+      const result = await engine.exportDocument(project, selectedVolumeId, format);
       setOpen(false);
       toast.success(result === "print"
         ? format === "pdf"

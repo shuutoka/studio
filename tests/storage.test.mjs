@@ -47,6 +47,14 @@ test("rejects unreadable, incomplete, duplicate and future archives",async()=>{
     await assert.rejects(readStudioBackup(fixture({...manifest,...m},d)));
   }
 });
+
+test("outer ZIP may be sound but its embedded DOCX must be readable",async()=>{
+  const id="writing-docx-"+original.volumes[0].id;
+  const path="media/"+id+".docx";
+  const blob=new Blob([zipSync({"manifest.json":strToU8(JSON.stringify({...manifest,media:[{id,path,kind:"writing-docx"}]})),
+    "studio.json":strToU8(JSON.stringify(data)),[path]:strToU8("invalid docx")})]);
+  await assert.rejects(readStudioBackup(blob),/DOCX interne/);
+});
 test("missing canonical DOCX blocks export and import",async()=>{
   const project=structuredClone(original);
   project.volumes[0].documentText="Ne pas perdre";
@@ -74,4 +82,76 @@ test("flush failure propagates and a later retry succeeds",async()=>{
   failed=false;
   assert.equal((await registry.flushOpenWritingDocuments()).get("id").documentText,"Dernière frappe");
   dispose();
+});
+
+const history=await vite.ssrLoadModule("/lib/recovery.ts");
+const {mergeProjects}=await vite.ssrLoadModule("/lib/project-file.ts");
+test("ten rotating automatic points, deduplication, copy and independent restoration",async()=>{
+  const media=[await db.loadMedia("banner")];
+  const sample={...data,media};
+  const first=await history.checkpoint(sample,"manuel");
+  const duplicate=await history.checkpoint(sample,"auto",true);
+  assert.equal(duplicate.points.length,1);
+  for(let n=0;n<12;n++){
+    await history.checkpoint({...sample,settings:{...settings,revision:10+n}},"auto",true);
+  }
+  const last=await history.recoveryStatus();
+  assert.equal(last.points.length,11);
+  assert.equal(new Set(last.points.flatMap(p=>p.blobs)).size,12);
+  const copy=await history.managePoint(first.points[0].id,true);
+  await history.managePoint(first.points[0].id,false);
+  const restored=await history.restorePoint(copy.points[0].id);
+  assert.equal(restored.projects[0].name,"Original");
+  assert.equal(restored.media[0].blob.size,3);
+  const dbHandle=await db.openDatabase();
+  const tx=dbHandle.transaction("settings","readwrite");
+  tx.objectStore("settings").put({id:"recovery:"+copy.points[0].hash,value:new Blob(["bad"])});
+  await new Promise(resolve=>tx.oncomplete=resolve);
+  dbHandle.close();
+  await assert.rejects(history.restorePoint(copy.points[0].id),/corrompu/);
+  assert.equal((await history.restorePoint(last.points[0].id)).settings.revision,21);
+});
+test("CRC detects a changed byte even when the JSON remains valid",async()=>{
+  const input=(await createStudioBackup([original],settings,"efs")).blob;
+  const bytes=Buffer.from(await input.arrayBuffer());
+  const i=bytes.indexOf("Original");
+  assert.ok(i>0);bytes[i]=65;
+  await assert.rejects(readStudioBackup(new Blob([bytes])),/valide/);
+});
+test("selective import does not overwrite existing ids",async()=>{
+  const a={...data,media:[]};
+  const b=createBlankProject("Added");
+  await assert.rejects(mergeProjects(a,a,[original.id]),/déjà/);
+  const merged=await mergeProjects(a,{...a,projects:[b,original]},[b.id]);
+  assert.deepEqual(merged.projects.map(p=>p.name),["Original","Added"]);
+});
+test("synthetic v1 chapter-only legacy project and v8 preferences",async()=>{
+  const old=structuredClone(original);
+  old.chapters=old.volumes[0].chapters;
+  delete old.volumes;
+  old.chapters[0].pages[0].content="L’été";
+  const result=await readStudioBackup(fixture({...manifest,formatVersion:1},{projects:[old]}));
+  assert.equal(result.projects[0].volumes[0].chapters[0].pages[0].content,"L’été");
+  const prefs=await readStudioBackup(fixture({...manifest,formatVersion:8},{...data,settings:{...settings,zoom:110}}));
+  assert.equal(prefs.settings.zoom,110);
+});
+
+test("virtualized page count does not collapse, real pagination can decrease",async()=>{
+  const {stablePageCount}=await vite.ssrLoadModule("/lib/document-engine.ts");
+  assert.equal(stablePageCount(undefined,2,500),500);
+  assert.equal(stablePageCount(499,2,500),499);
+  assert.equal(stablePageCount(undefined,0,0),1);
+});
+test("French segments keep apostrophes, accents, nonbreaking spaces and line breaks",async()=>{
+  const {analyzeFrenchProofingSegment}=await vite.ssrLoadModule("/lib/writing-proofing-analyzer.ts");
+  for(const prefix of ["L’","d'","Après\u00a0","Étage\n","🖋️ — "]) {
+    const text=prefix+"ascenceur !";
+    const [issue]=analyzeFrenchProofingSegment({id:"s",text},{
+      dictionary:{check:w=>w!=="ascenceur",suggest:()=>[" ascenseur","ascenseur ","ascenseur"]},
+      personalWords:new Set(),maxSuggestions:4,budget:{remainingIssues:2,remainingSuggestionLookups:2}
+    });
+    assert.deepEqual(issue.replacements,["ascenseur"]);
+    assert.equal(issue.start,prefix.length);
+    assert.equal(text.slice(0,issue.start)+issue.replacements[0]+text.slice(issue.end),prefix+"ascenseur !");
+  }
 });

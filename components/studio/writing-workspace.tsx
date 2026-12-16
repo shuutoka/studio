@@ -7,9 +7,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import {
-  SuperDocWritingEditor, type WritingDocumentSnapshot,
-} from "@/components/studio/superdoc-writing-editor";
+import type {WritingDocumentSnapshot} from "@/lib/document-engine";
+import {engine} from "./document-adapter";
 import { WritingDocumentControls } from "@/components/studio/writing-document-controls";
 import { WritingExportButton } from "@/components/studio/writing-export-button";
 import { WritingImportButton } from "@/components/studio/writing-import-button";
@@ -29,16 +28,14 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { deleteMedia, deleteWritingSession } from "@/lib/studio-db";
-import { getActiveWritingDocument } from "@/lib/writing-editor-registry";
-import { ensureStudioDocxStyles } from "@/lib/writing-docx";
-import { loadOrCreateWritingDocument, persistWritingDocument } from "@/lib/writing-document";
+
 import { writingDocumentMediaId } from "@/lib/writing-document-id";
 import {
   MAX_CACHED_WRITING_VOLUMES, removeWritingSession, touchWritingSession,
 } from "@/lib/writing-session-cache";
 import {
   createEmptyPage, createEmptyVolume, createId, getVolumePages,
-  getWritingDocumentStats, stripHtml, type StudioProject, type StudioSettings,
+  stripHtml, type StudioProject, type StudioSettings,
   type StudioVolume, type WritingCounterKey, type PageFormat, type WritingDrawingStroke,
   type WritingLanguage,
 } from "@/lib/studio";
@@ -117,7 +114,7 @@ export function WritingWorkspace({
 
       if (!existing && volumeSessionsRef.current.length >= MAX_CACHED_WRITING_VOLUMES) {
         const evicted = volumeSessionsRef.current[0];
-        const editor = getActiveWritingDocument(evicted.volumeId);
+        const editor = engine.session(evicted.volumeId);
         try {
           await editor?.flush();
           await editor?.saveSessionState();
@@ -133,9 +130,7 @@ export function WritingWorkspace({
       const pending: CachedVolumeSession = { volumeId, blob: null, error: "", loading: true };
       commitSessions(touchWritingSession(volumeSessionsRef.current, pending).sessions);
       try {
-        const blob = await loadOrCreateWritingDocument(project, volumeId);
-        const styledBlob = await ensureStudioDocxStyles(blob);
-        if (styledBlob !== blob) await persistWritingDocument(project.id, volumeId, volume.title, styledBlob);
+        const styledBlob=await engine.open(project,volumeId);
         const current = volumeSessionsRef.current.find((session) => session.volumeId === volumeId);
         if (!current) return;
         commitSessions(volumeSessionsRef.current.map((session) => session.volumeId === volumeId
@@ -158,7 +153,7 @@ export function WritingWorkspace({
   }, [active, activeVolume, loadVolumeSession]);
 
   const documentStats = useMemo(
-    () => activeVolume ? getWritingDocumentStats(activeVolume) : emptyStats(),
+    () => activeVolume ? engine.stats(activeVolume) : emptyStats(),
     [activeVolume],
   );
   const outlines = useMemo(
@@ -170,7 +165,7 @@ export function WritingWorkspace({
     const volume = project.volumes.find((candidate) => candidate.id === volumeId);
     if (!volume) return;
     if (activeVolume && activeVolume.id !== volumeId) {
-      void getActiveWritingDocument(activeVolume.id)?.saveSessionState();
+      void engine.session(activeVolume.id)?.saveSessionState();
     }
     const pageId = firstPageId(volume);
     if (pageId) onSelectPage(pageId);
@@ -201,7 +196,10 @@ export function WritingWorkspace({
       formatOverride: document.pageFormat,
     }));
     if (document.nativeDocx) {
-      await persistWritingDocument(project.id, volume.id, volume.title, document.nativeDocx);
+      const metadata=await engine.inspect(document.nativeDocx);
+      volume.documentText=metadata.text;
+      volume.documentOutline=metadata.outline;
+      await engine.save(project.id, volume.id, volume.title, document.nativeDocx);
       volume.documentEngine = "superdoc";
       volume.documentPageCount = Math.max(1, document.pages.length);
     } else {
@@ -226,9 +224,12 @@ export function WritingWorkspace({
     setRenameVolumeId(null);
   }
 
-  function confirmDeleteVolume() {
+  async function confirmDeleteVolume() {
     const volume = project.volumes.find((candidate) => candidate.id === deleteVolumeId);
     if (!volume || deleteVolumeConfirm !== volume.title) return;
+    if(project.volumes.length<=1){toast.error("Conservez au moins un volume.");return;}
+    try { await engine.session(volume.id)?.flush(); }
+    catch {toast.error("Suppression annulée : échec de l’enregistrement.");return;}
     const index = project.volumes.findIndex((candidate) => candidate.id === volume.id);
     const nextVolume = project.volumes[index + 1] ?? project.volumes[index - 1];
     void deleteMedia(writingDocumentMediaId(volume.id)).catch(() => undefined);
@@ -263,7 +264,7 @@ export function WritingWorkspace({
 
   function insertIntoDocument(text: string) {
     if (!activeVolume) return false;
-    return getActiveWritingDocument(activeVolume.id)?.insertText(text) ?? false;
+    return engine.session(activeVolume.id)?.insertText(text) ?? false;
   }
 
   async function applyVolumeFooter(
@@ -272,7 +273,7 @@ export function WritingWorkspace({
     format: StudioVolume["footerFormat"],
   ) {
     if (!activeVolume) throw new Error("Aucun volume n’est ouvert.");
-    const activeDocument = getActiveWritingDocument(activeVolume.id);
+    const activeDocument = engine.session(activeVolume.id);
     if (!activeDocument) throw new Error("Attendez que le document soit complètement ouvert.");
     await activeDocument.applyFooter(type, text, format);
     updateProject((draft) => {
@@ -286,7 +287,7 @@ export function WritingWorkspace({
 
   async function applyVolumePageFormat(format: PageFormat) {
     if (!activeVolume) throw new Error("Aucun volume n’est ouvert.");
-    const activeDocument = getActiveWritingDocument(activeVolume.id);
+    const activeDocument = engine.session(activeVolume.id);
     if (!activeDocument) throw new Error("Attendez que le document soit complètement ouvert.");
     await activeDocument.applyPageFormat(format);
     updateProject((draft) => {
@@ -299,7 +300,7 @@ export function WritingWorkspace({
 
   async function applyVolumeLanguage(language: WritingLanguage, scope: "document" | "selection") {
     if (!activeVolume) throw new Error("Aucun volume n’est ouvert.");
-    const activeDocument = getActiveWritingDocument(activeVolume.id);
+    const activeDocument = engine.session(activeVolume.id);
     if (!activeDocument) throw new Error("Attendez que le document soit complètement ouvert.");
     await activeDocument.applyLanguage(language, scope);
     if (scope === "document") {
@@ -434,7 +435,7 @@ export function WritingWorkspace({
             if (!volume || !session.blob) return null;
             const sessionActive = active && volume.id === activeVolume.id;
             return <div key={volume.id} className={sessionActive ? "flex min-h-0 min-w-0 flex-1" : "hidden"} aria-hidden={!sessionActive}>
-              <SuperDocWritingEditor
+              <engine.View
                 projectId={project.id}
                 volume={volume}
                 settings={settings}

@@ -146,7 +146,7 @@ export function LegalInformation({ compact = false }: { compact?: boolean }) {
 
           <LegalCard title="Hébergement, cookies et traceurs">
             <p>
-              Le Studio ne dépose pas de cookie publicitaire ou analytique et n’intègre pas de module social. Les stockages locaux sont utilisés pour fournir les fonctions demandées : récupération, préférences et fonctionnement hors connexion. Le point de retour avant remplacement peut contenir des projets supprimés. Il est remplacé au prochain remplacement de l’espace ou effacé avec les données du site.
+              Le Studio ne dépose pas de cookie publicitaire ou analytique et n’intègre pas de module social. Les stockages locaux sont utilisés pour fournir les fonctions demandées : récupération, préférences et fonctionnement hors connexion. L’historique local conserve dix points automatiques et les copies manuelles jusqu’à leur suppression. Il peut inclure des éléments déjà supprimés. Le point de retour avant remplacement peut contenir des projets supprimés. Il est remplacé au prochain remplacement de l’espace ou effacé avec les données du site.
             </p>
             <p>
               GitHub peut traiter des données techniques de connexion, notamment l’adresse IP, la date de la requête, l’appareil et les pages consultées, selon sa propre politique. L’éditeur du Studio n’a pas accès aux journaux techniques de GitHub Pages.

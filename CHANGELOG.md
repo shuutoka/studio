@@ -1,3 +1,20 @@
+# 0.4.0 — Core Renaissance • 16 décembre 2026
+
+Version complète cumulative à partir de la 0.2.0. Contrôle séparé 0.3.0 ci-dessous. Pas de suppression dans cette MAJ. Dépendances d’exécution et de développement du Studio inchangées ; prototypes séparés non livrés dans le site. Même configuration GitHub Pages et mêmes conditions de diffusion à vérifier.
+
+- Adaptateur Studio Document Engine, analyse à l’import, séparation des métriques et de l’écriture DOCX, réutilisation des sessions, vérification imbriquée des DOCX, protection supplémentaire des médias partagés entre projets.
+- Suggestions françaises, annulation de requêtes obsolètes et geste tactile. Pas de nouveau moteur activé.
+- Ajouts : components/studio/{document-adapter.ts,recovery-panel.tsx}, lib/{document-engine.ts,recovery.ts,migrations/portable.ts}, tests/compat020.mjs, experiments/{canvas.py,corpus.py,trial.mjs}, docs/Core-Renaissance-0.4.0.md.
+- Modifiés depuis la 0.2.0 : README.md, CHANGELOG.md, package.json, package-lock.json, public/sw.js, components/studio/{legal-information,studio-app-v3,superdoc-writing-editor,writing-document-controls,writing-export-button,writing-import-button,writing-workspace}.tsx, lib/{project-file,studio-db,writing-proofing}.ts, tests/{browser.py,rendered-html.test.mjs,storage.test.mjs,ui-components.test.mjs}.
+
+# 0.3.0 — Core Renaissance • point de contrôle • 16 décembre 2026
+
+Depuis 0.2.0 : reprise automatique de l’espace, verrou Web Locks, points automatiques conditionnels (30 s, 10 derniers), copies et points manuels, déduplication SHA-256, lecture ZIP avec CRC, vérification des versions, aperçu et fusion sélective sans écrasement, téléchargement par projet, contrôles d’écriture. Pas de suppression de fichier ni de changement du verrou de dépendances hors version.
+
+Recette : npm run check ; puis avec Playwright Python et Chromium installés, RECOVERY=1 AUTO=1 python tests/browser.py. Pour tester la lecture réelle des exports 0.2.0 : placer les sources 0.2.0 avec dépendances dans ../legacy020 puis node tests/compat020.mjs. Les scénarios v1/v8 et efstudio.zip sont synthétiques. Ne pas considérer les tests comme une certification de toutes les archives.
+
+Limites : IndexedDB 4 et EFS 14 conservés ; la copie courante et les médias restent des écritures distinctes ; le point de retour atomique et les dix points automatiques ne remplacent pas un fichier externe. Pas de confirmation du disque par le navigateur. Les points manuels sont à nettoyer soi-même. Au-delà de 512 Mio décompressés ou 30 000 entrées, archive refusée. Seule la conversion des structures connues est couverte. Conserver les originaux hors navigateur. SuperDoc reste requis.
+
 # 0.2.0 — Technical Renaissance • 15 décembre 2026
 
 Depuis le ZIP 0.1.0 : contrôle des sauvegardes, point de retour avant remplacement, remontée des erreurs d’écriture, métadonnées après vidage des sessions, retrait de code mort, télémétrie de démarrage désactivée, nettoyage du cache limité au Studio. Contrôles de build renforcés et tests de stockage et de navigation. Voir [le rapport](docs/Renaissance-0.2.0.md).

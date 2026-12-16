@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PAGE_FORMATS, type PageFormat } from "@/lib/studio";
-import { readWritingDocument, removeImportedFormatting, type ImportedWritingDocument } from "@/lib/writing-import";
+import {engine} from "./document-adapter";
+import { removeImportedFormatting, type ImportedWritingDocument } from "@/lib/writing-import";
 
 export function WritingImportButton({ onImport }: { onImport: (document: ImportedWritingDocument) => void | Promise<void> }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -24,7 +25,7 @@ export function WritingImportButton({ onImport }: { onImport: (document: Importe
     if (!file) return;
     setLoading(true);
     try {
-      const result = await readWritingDocument(file);
+      const result = await engine.read(file);
       setDocument(result);
       setTitle(result.title);
       setPageFormat(result.pageFormat);
