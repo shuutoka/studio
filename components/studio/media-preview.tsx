@@ -68,7 +68,7 @@ function LoadedMediaPreview({ mediaId, alt, className, expandable, gallery, fit,
   if (!expandable) {
     // Blob URLs come from the local IndexedDB media store, so Next Image cannot optimize them.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={url} alt={alt} className={`${fit === "contain" ? "object-contain" : "object-cover"} ${className}`} />;
+    return <img loading="lazy" decoding="async" src={url} alt={alt} className={`${fit === "contain" ? "object-contain" : "object-cover"} ${className}`} />;
   }
 
   const items = gallery?.length ? gallery : [{ id: mediaId, alt }];
@@ -78,7 +78,7 @@ function LoadedMediaPreview({ mediaId, alt, className, expandable, gallery, fit,
     <>
       <button className={`group relative block cursor-zoom-in overflow-hidden ${className}`} onClick={() => setOpen(true)} aria-label={`Agrandir ${alt}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={url} alt={alt} className={`h-full w-full ${fit === "contain" ? "object-contain" : "object-cover"} transition duration-200 group-hover:scale-[1.02]`} />
+        <img loading="lazy" decoding="async" src={url} alt={alt} className={`h-full w-full ${fit === "contain" ? "object-contain" : "object-cover"} transition duration-200 group-hover:scale-[1.02]`} />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[94svh] max-w-[94vw] border-white/10 bg-[#09080c]/96 p-2 sm:max-w-6xl">

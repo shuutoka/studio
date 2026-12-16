@@ -108,7 +108,7 @@ export function HomeView({
   onOpen,
   onDelete,
   onLibrary,
-  onCustomize,
+  onCustomize, onWrite,
 }: {
   projects: StudioProject[];
   onCreate: () => void;
@@ -116,6 +116,7 @@ export function HomeView({
   onOpen: (project: StudioProject) => void;
   onDelete: (project: StudioProject) => void;
   onLibrary: () => void;
+  onWrite:(project:StudioProject)=>void;
   onCustomize?: (project: StudioProject, cardColor: string, bannerFile: File | null, removeBanner: boolean) => Promise<void> | void;
 }) {
   const [customizing, setCustomizing] = useState<StudioProject | null>(null);
@@ -136,8 +137,8 @@ export function HomeView({
         <section className="mb-9 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
             <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-[#ef6977]"><Sparkles className="size-3.5" /> Atelier narratif</div>
-            <h1 className="text-3xl font-bold tracking-[-.035em] text-white sm:text-4xl">Bienvenue dans votre espace de création.</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#96909e] sm:text-base">Reprenez un manuscrit, développez vos personnages ou ouvrez une sauvegarde. Tout reste sur cet appareil.</p>
+            <h1 className="text-3xl font-bold tracking-[-.035em] text-white sm:text-4xl">Mes projets</h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#96909e] sm:text-base">Ctrl + K pour retrouver un passage, une note ou un personnage.</p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Button variant="outline" className="border-white/10 bg-white/3 text-[#ddd8e5] hover:bg-white/7 hover:text-white" onClick={onLibrary}><Library /> Bibliothèque</Button>
@@ -170,13 +171,13 @@ export function HomeView({
                         <span className="absolute top-4 right-4 rounded-full border border-white/10 bg-black/20 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[.12em] text-white/70 backdrop-blur">{PROJECT_TYPE_LABELS[project.projectType]}</span>
                       </div>
                       <div className="p-5">
-                        <div className="flex items-start justify-between gap-4"><div className="min-w-0"><h3 className="truncate font-semibold text-white">{project.name}</h3><p className="mt-1 flex items-center gap-1.5 text-xs text-[#77717f]"><Clock3 className="size-3" /> Modifié {formatDate(project.updatedAt)}</p></div>{dirty && <span className="mt-1 size-2 shrink-0 rounded-full bg-[#e6b35f]" title="Non enregistré" />}</div>
+                        <div className="flex items-start justify-between gap-4"><div className="min-w-0"><h3 className="truncate font-semibold text-white">{project.name}</h3><p className="mt-1 flex items-center gap-1.5 text-xs text-[#77717f]"><Clock3 className="size-3" /> Modifié {formatDate(project.updatedAt)}</p></div>{dirty && <span className="mt-1 size-2 shrink-0 rounded-full bg-[#e6b35f]" title="Modifié depuis le dernier export" />}</div>
                         <div className="mt-5"><div className="mb-2 flex justify-between text-xs"><span className="text-[#8f8996]">Progression</span><span className="font-medium text-[#dcd7e3]">{stats.progress}%</span></div><Progress value={stats.progress} className="h-1.5 bg-white/7 [&>div]:bg-[#ef4f5f]" /></div>
                         <div className="mt-4 flex gap-4 text-xs text-[#77717f]"><span>{stats.pages} pages</span><span>{stats.words.toLocaleString("fr-FR")} mots</span><span>{stats.characters} pers.</span></div>
                       </div>
                     </button>
                     <div className="flex justify-between border-t border-white/7 px-3 py-2">
-                      <Button variant="ghost" size="sm" className="text-[#aaa4b4] hover:bg-white/6 hover:text-white" onClick={() => onOpen(project)}>Ouvrir <ChevronRight /></Button>
+                      <Button variant="ghost" size="sm" className="text-[#aaa4b4] hover:bg-white/6 hover:text-white" onClick={() => onWrite(project)}>Écrire <ChevronRight /></Button>
                       <div className="flex"><Button variant="ghost" size="sm" className="text-[#aaa4b4] hover:bg-white/6 hover:text-white" onClick={() => { setCustomizing(project); setCustomColor(project.cardColor); setCustomBanner(null); setRemoveBanner(false); }}><Settings2 /> Personnaliser</Button><Button variant="ghost" size="sm" className="text-[#8c6670] hover:bg-[#ef4f5f]/10 hover:text-[#ff7c89]" onClick={() => onDelete(project)}><Trash2 /> Supprimer</Button></div>
                     </div>
                   </article>
@@ -200,6 +201,7 @@ function StatTile({ icon: Icon, label, value }: { icon: typeof FileText; label: 
 }
 
 export function ProjectWorkspace({
+  boardId,onBoard,searchTarget,
   project,
   section,
   selectedPageId,
@@ -222,6 +224,7 @@ export function ProjectWorkspace({
 }: {
   project: StudioProject;
   section: Section;
+  boardId:string|null;onBoard:(id:string|null)=>void;searchTarget:{volumeId:string;text:string;token:number}|null;
   selectedPageId: string | null;
   selectedCharacterId: string | null;
   selectedNoteId: string | null;
@@ -244,10 +247,10 @@ export function ProjectWorkspace({
   const effectiveUpdateSettings = updateSettings ?? (() => undefined);
   return <>
     <div className={visible && section === "writing" ? "contents" : "hidden"} aria-hidden={!visible || section !== "writing"}>
-      <WritingWorkspace project={project} selectedPageId={selectedPageId} onSelectPage={onSelectPage} updateProject={updateProject} settings={effectiveSettings} updateSettings={effectiveUpdateSettings} focusMode={focusMode} onToggleFocus={onToggleFocus} onOpenSettings={onOpenSettings} active={visible && section === "writing"} />
+      <WritingWorkspace searchTarget={searchTarget} project={project} selectedPageId={selectedPageId} onSelectPage={onSelectPage} updateProject={updateProject} settings={effectiveSettings} updateSettings={effectiveUpdateSettings} focusMode={focusMode} onToggleFocus={onToggleFocus} onOpenSettings={onOpenSettings} active={visible && section === "writing"} />
     </div>
     {visible && section === "characters" && <CharacterManager project={project} selectedCharacterId={selectedCharacterId} onSelectCharacter={onSelectCharacter} updateProject={updateProject} uploadMedia={uploadMedia} removeMedia={removeMedia} />}
-    {visible && section === "boards" && <BoardsWorkspace project={project} updateProject={updateProject} uploadMedia={uploadMedia} onOpenCharacter={onOpenCharacter ?? onSelectCharacter} />}
+    {visible && section === "boards" && <BoardsWorkspace key={boardId??"boards"} activeBoardId={boardId} setActiveBoardId={onBoard} project={project} updateProject={updateProject} uploadMedia={uploadMedia} onOpenCharacter={onOpenCharacter ?? onSelectCharacter} />}
     {visible && section === "notes" && <NotesView project={project} selectedNoteId={selectedNoteId} onSelectNote={onSelectNote} updateProject={updateProject} />}
     {visible && section === "dashboard" && <DashboardView project={project} updateProject={updateProject} uploadMedia={uploadMedia} removeMedia={removeMedia} onDeleteProject={onDeleteProject} />}
   </>;

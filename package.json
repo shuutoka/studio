@@ -1,6 +1,6 @@
 {
   "name": "enfer-fatal-studio",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
@@ -8,7 +8,7 @@
   "scripts": {
     "install:ci": "bash scripts/install-ci.sh",
     "dev": "node scripts/copy-proofing-dictionaries.mjs && WRANGLER_LOG_PATH=.wrangler/wrangler.log vite",
-    "build": "node scripts/copy-proofing-dictionaries.mjs && vinext build",
+    "build": "node scripts/copy-proofing-dictionaries.mjs && vinext build && node scripts/offline.mjs",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
     "test": "npm run build && node --test tests/*.test.mjs",
     "lint": "bash scripts/sites-env.sh -- eslint . --ignore-pattern dist --ignore-pattern .next",
@@ -49,6 +49,7 @@
     "vinext": "0.0.50",
     "vite": "8.0.13",
     "wrangler": "4.92.0",
+    "sharp": "0.34.5",
     "jsdom": "27.4.0",
     "fake-indexeddb": "6.2.4"
   },

@@ -263,7 +263,7 @@ test("renders the legal notice and requires feedback privacy consent", async () 
   assert.match(app, /globalView === "legal"/);
   assert.match(settingsView, /privacyAccepted/);
   assert.match(settingsView, /J’accepte que les informations saisies/);
-  assert.match(serviceWorker, /enfer-fatal-studio-renaissance-0\.4\.0/);
+  assert.match(serviceWorker, /enfer-fatal-studio-renaissance-0\.5\.0/);
 });
 
 test("ships the native SuperDoc writing workspace and embeds documents in EFS backups", async () => {

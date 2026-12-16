@@ -6,11 +6,12 @@ import {readStudioBackup,type StudioBackup} from "@/lib/project-file";
 import type {StudioProject} from "@/lib/studio";
 
 const date=(value?:number)=>value?new Date(value).toLocaleString("fr-FR"):"—";
-export function RecoveryPanel({projects,loaded,onClose,onPoint,onReplace,onExport,onLeave}:{
-  projects:StudioProject[];loaded:boolean;onClose:()=>void;
+export function RecoveryPanel({prepareShare,projects,loaded,onClose,onPoint,onReplace,onExport,onLeave}:{
+  prepareShare:()=>Promise<File>;projects:StudioProject[];loaded:boolean;onClose:()=>void;
   onPoint:()=>Promise<void>;onReplace:(data:StudioBackup,ids?:string[])=>Promise<void>;
   onExport:(id?:string)=>Promise<void>;onLeave:()=>Promise<void>;
 }){
+  const [share,setShare]=useState<File>();
   const [status,setStatus]=useState<Awaited<ReturnType<typeof recoveryStatus>>>();
   const [candidate,setCandidate]=useState<StudioBackup>();
   const [selected,setSelected]=useState<string[]>([]);
@@ -33,6 +34,12 @@ export function RecoveryPanel({projects,loaded,onClose,onPoint,onReplace,onExpor
       {message&&<div role="alert" className="rounded bg-white/10 p-3">{message}</div>}
       <fieldset disabled={busy} className="grid min-w-0 gap-4 text-sm disabled:opacity-60">
         <h3 className="font-semibold">Fichier externe · .efs ou .zip</h3>
+        {loaded&&typeof navigator.share==="function"&&<Button onClick={()=>void run(async()=>{
+          if(share){await navigator.share({files:[share]});setShare(undefined);return;}
+          const file=await prepareShare();
+          if(!navigator.canShare?.({files:[file]}))throw Error("Partage EFS incompatible : téléchargez le fichier puis partagez-le depuis Fichiers.");
+          setShare(file);
+        })}>{share?"Partager "+share.name:"Préparer le partage EFS"}</Button>}
         <input aria-label="Examiner une sauvegarde" className="w-full cursor-pointer rounded border border-white/20 p-3" type="file" accept=".efs,.zip" onChange={e=>{
           const file=e.target.files?.[0];e.target.value="";setCandidate(undefined);setSelected([]);
           if(file)void run(async()=>setCandidate(await readStudioBackup(file)));

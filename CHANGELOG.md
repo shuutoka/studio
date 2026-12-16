@@ -1,3 +1,13 @@
+# 0.5.0 — Studio Experience • 16 décembre 2026
+
+À partir de Core 0.4.0, sans suppression ni conversion EFS. SuperDoc maintenu.
+
+- Accueil et accès direct à l’écriture, sélecteur, onglets universels, historique, favoris locaux, palette Ctrl+K et recherche dans les volumes.
+- Signets, comparaison avec une référence texte, Focus allégé, adaptation tactile et au clavier, plan redimensionnable.
+- Installation, cache des ressources vérifié, mises à jour différables et point local avant activation depuis le Studio.
+- Partage EFS via le système si compatible, stockage persistant sur demande, enregistrement opportuniste, miniatures différées.
+- Nouvelle dépendance directe de compilation : sharp. Voir docs/Studio-Experience-0.5.0.md pour les limites et vérifications.
+
 # 0.4.0 — Core Renaissance • 16 décembre 2026
 
 Version complète cumulative à partir de la 0.2.0. Contrôle séparé 0.3.0 ci-dessous. Pas de suppression dans cette MAJ. Dépendances d’exécution et de développement du Studio inchangées ; prototypes séparés non livrés dans le site. Même configuration GitHub Pages et mêmes conditions de diffusion à vérifier.

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BookOpen, ChevronDown, ChevronRight, FileText, Focus, ListTree, LoaderCircle,
+  Bookmark,Columns2,PanelLeft,BookOpen, ChevronDown, ChevronRight, FileText, Focus, ListTree, LoaderCircle,
   Minimize2, MoreHorizontal, Pencil, Plus, Settings2, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -57,7 +57,7 @@ const counterLabels: Record<WritingCounterKey, string> = {
   symbols: "Symboles avec espaces",
 };
 
-const normalWorkspaceHeight = "calc(var(--studio-viewport-height, 100svh) - 4rem)";
+const normalWorkspaceHeight = "calc(var(--studio-viewport-height, 100svh) - var(--xp-bars))";
 
 function firstPageId(volume?: StudioVolume | null) {
   return volume ? getVolumePages(volume)[0]?.id ?? null : null;
@@ -68,6 +68,7 @@ function volumeForPage(project: StudioProject, pageId: string | null) {
 }
 
 export function WritingWorkspace({
+  searchTarget,
   project, selectedPageId, onSelectPage, updateProject, settings, updateSettings,
   focusMode, onToggleFocus, onOpenSettings, active = true,
 }: {
@@ -81,13 +82,32 @@ export function WritingWorkspace({
   onToggleFocus: () => void;
   onOpenSettings: () => void;
   active?: boolean;
+  searchTarget:{volumeId:string;text:string;token:number}|null;
 }) {
   const activeVolume = volumeForPage(project, selectedPageId) ?? project.volumes[0] ?? null;
+  const [comparison,setComparison]=useState("");
+  const [plan,setPlan]=useState(true);
+  const [tools,setTools]=useState(false);
+  const [marks,setMarks]=useState<{label:string;volume:string;target:unknown}[]>(()=>{
+    try{const data=JSON.parse(localStorage.getItem("efs:marks:"+project.id)??"[]");return Array.isArray(data)?data:[];}catch{return [];}
+  });
+  const reference=project.volumes.find(v=>v.id===comparison&&v.id!==activeVolume?.id);
+  function storeMarks(next:typeof marks){
+    try{localStorage.setItem("efs:marks:"+project.id,JSON.stringify(next));setMarks(next);}catch{toast.error("Signet non enregistré.");}
+  }
+  function mark(){
+    if(!activeVolume)return;
+    const target=engine.session(activeVolume.id)?.bookmark();
+    if(!target){toast.error("Placez d’abord le curseur dans le texte.");return;}
+    const label=prompt("Nom du signet","Repère "+(marks.length+1))?.trim();
+    if(label)storeMarks([...marks,{target,label,volume:activeVolume.id}]);
+  }
   const [volumeSessions, setVolumeSessions] = useState<CachedVolumeSession[]>([]);
   const volumeSessionsRef = useRef<CachedVolumeSession[]>([]);
   const sessionQueueRef = useRef(Promise.resolve());
   const [collapsedVolumes, setCollapsedVolumes] = useState<Set<string>>(new Set());
   const [navigationTarget, setNavigationTarget] = useState<{ volumeId: string; text: string; token: number } | null>(null);
+  useEffect(()=>{if(searchTarget)queueMicrotask(()=>setNavigationTarget(searchTarget));},[searchTarget]);
   const [renameVolumeId, setRenameVolumeId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [deleteVolumeId, setDeleteVolumeId] = useState<string | null>(null);
@@ -371,7 +391,7 @@ export function WritingWorkspace({
 
   return (
     <div
-      className={`writing-workspace flex min-h-0 min-w-0 max-w-full flex-1 flex-col overflow-hidden bg-[#0c0b0f] ${focusMode ? "fixed inset-0 z-50 w-full" : "w-full"}`}
+      className={`writing-workspace ${focusMode&&!tools?"xp-quiet":""} flex min-h-0 min-w-0 max-w-full flex-1 flex-col overflow-hidden bg-[#0c0b0f] ${focusMode ? "fixed inset-0 z-50 w-full" : "w-full"}`}
       style={focusMode ? undefined : { height: normalWorkspaceHeight, maxHeight: normalWorkspaceHeight }}
     >
       <header className="shrink-0 border-b border-white/8 bg-[#121117]">
@@ -379,6 +399,7 @@ export function WritingWorkspace({
           <div className="min-w-0"><p className="truncate text-sm font-semibold text-white">{activeVolume?.title ?? "Espace d’écriture 2.1"}</p><p className="text-[11px] text-[#6f6976]">{project.name} · document DOCX natif</p></div>
           <div className="ml-auto flex min-w-0 items-center gap-2">
             <div className="hidden items-center gap-1.5 overflow-x-auto sm:flex">{(Object.keys(counterLabels) as WritingCounterKey[]).filter((key) => settings.writingCounters[key]).map((key) => <Counter key={key} label={counterLabels[key]} value={documentStats[key]} />)}</div>
+            {focusMode&&<Button size="sm" className="xp-toggle" variant="outline" onClick={()=>setTools(!tools)}>{tools?"Masquer":"Outils"}</Button>}
             <CounterSettings settings={settings} updateSettings={updateSettings} />
             <WritingImportButton onImport={importWriting} />
             <WritingExportButton project={project} initialVolumeId={activeVolume?.id} compact />
@@ -399,6 +420,16 @@ export function WritingWorkspace({
             <Button aria-label="Ajouter un volume" title="Ajouter un volume" size="icon-xs" variant="ghost" className="shrink-0" onClick={addVolume}><Plus /></Button>
           </div>
         </Tabs>
+        <div className="xp-tools">
+          {!focusMode&&<button className="xp-plan" aria-pressed={plan} onClick={()=>setPlan(!plan)}><PanelLeft/>Plan</button>}
+          <label className="flex items-center gap-1"><Columns2/><select aria-label="Comparer avec" value={reference?.id??""} onChange={e=>setComparison(e.target.value)}>
+            <option value="">Comparer…</option>{project.volumes.filter(v=>v.id!==activeVolume?.id).map(v=><option key={v.id} value={v.id}>{v.title}</option>)}
+          </select></label>
+          <button onClick={mark}><Bookmark/>Signet</button>
+          {marks.map((m,i)=>m.volume===activeVolume?.id&&<div className="xp-chip" key={i}>
+           <button onClick={()=>{if(!engine.session(m.volume)?.restoreBookmark(m.target))toast.error("Ce repère n’est plus disponible.");}}>{m.label}</button>
+           <button aria-label={"Retirer "+m.label} onClick={()=>storeMarks(marks.filter((_,k)=>k!==i))}>×</button></div>)}
+        </div>
         {activeVolume && <WritingDocumentControls
           volume={activeVolume}
           settings={settings}
@@ -428,7 +459,12 @@ export function WritingWorkspace({
       </header>
 
       <div className="flex min-h-0 min-w-0 max-w-full flex-1 overflow-hidden">
-        {!focusMode && <aside className="hidden w-64 shrink-0 overflow-y-auto border-r border-white/8 bg-[#100f14] p-2 lg:block"><div className="mb-2 flex items-center gap-2 px-2 py-2 text-[11px] font-semibold uppercase tracking-[.14em] text-[#77717f]"><ListTree className="size-3.5" /> Plan DOCX</div><OutlinePanel project={project} activeVolumeId={activeVolume?.id ?? null} outlines={outlines} collapsedVolumes={collapsedVolumes} setCollapsedVolumes={setCollapsedVolumes} onSelectVolume={selectVolume} onNavigate={navigateToHeading} /></aside>}
+        {!focusMode && plan && !reference && <aside className="xp-outline hidden w-64 shrink-0 overflow-y-auto border-r border-white/8 bg-[#100f14] p-2 lg:block"><div className="mb-2 flex items-center gap-2 px-2 py-2 text-[11px] font-semibold uppercase tracking-[.14em] text-[#77717f]"><ListTree className="size-3.5" /> Plan DOCX</div><OutlinePanel project={project} activeVolumeId={activeVolume?.id ?? null} outlines={outlines} collapsedVolumes={collapsedVolumes} setCollapsedVolumes={setCollapsedVolumes} onSelectVolume={selectVolume} onNavigate={navigateToHeading} /></aside>}
+        {reference&&<aside key={reference.id} aria-label="Volume de comparaison" className="xp-reference"><small>LECTURE SEULE · TEXTE</small><h3>{reference.title}</h3>
+          <button className="xp-chip" onClick={()=>{setComparison(activeVolume?.id??"");selectVolume(reference.id);}}>Permuter</button>
+          <button className="xp-chip" onClick={()=>setComparison("")}>Fermer</button>
+          <article>{reference.documentText||stripHtml(reference.documentHtml)||getVolumePages(reference).map(p=>stripHtml(p.content)).join("\n")||"Volume vide"}</article>
+        </aside>}
         {!activeVolume ? <EmptyWriting onAdd={addVolume} /> : <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-[#28252d]">
           {volumeSessions.map((session) => {
             const volume = project.volumes.find((candidate) => candidate.id === session.volumeId);

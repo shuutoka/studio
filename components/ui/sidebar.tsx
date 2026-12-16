@@ -93,7 +93,7 @@ function SidebarProvider({
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
-        event.key === SIDEBAR_KEYBOARD_SHORTCUT &&
+        event.key === SIDEBAR_KEYBOARD_SHORTCUT && !event.defaultPrevented && !(event.target instanceof HTMLElement && event.target.closest("input,textarea,[contenteditable=true],.superdoc-writing-shell")) &&
         (event.metaKey || event.ctrlKey)
       ) {
         event.preventDefault()
@@ -129,7 +129,7 @@ function SidebarProvider({
           data-slot="sidebar-wrapper"
           style={
             {
-              "--sidebar-width": SIDEBAR_WIDTH,
+              "--sidebar-width": "var(--xp-panel, "+SIDEBAR_WIDTH+")",
               "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
               ...style,
             } as React.CSSProperties
@@ -277,6 +277,7 @@ function SidebarTrigger({
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   const { toggleSidebar } = useSidebar()
+  const start=React.useRef(0)
 
   return (
     <button
@@ -284,8 +285,13 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
       data-slot="sidebar-rail"
       aria-label="Toggle Sidebar"
       tabIndex={-1}
-      onClick={toggleSidebar}
-      title="Toggle Sidebar"
+      onPointerDown={e=>{start.current=e.clientX;e.currentTarget.setPointerCapture(e.pointerId)}}
+      onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)&&e.buttons){
+        const width=Math.min(410,Math.max(196,e.clientX/(Number(document.documentElement.style.getPropertyValue("--studio-zoom"))||1)))
+        document.documentElement.style.setProperty("--xp-panel",width+"px")
+      }}}
+      onClick={e=>{if(Math.abs(e.clientX-start.current)<4)toggleSidebar()}}
+      title="Glisser pour redimensionner · clic pour replier"
       className={cn(
         "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",

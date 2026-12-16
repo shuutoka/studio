@@ -1,4 +1,7 @@
 {
+  "id":"./",
+  "lang":"fr",
+  "categories":["productivity","books"],
   "name": "Enfer Fatal Studio",
   "short_name": "EF Studio",
   "description": "Organisez et écrivez vos projets narratifs hors ligne.",
@@ -8,6 +11,7 @@
   "background_color": "#0c0b0f",
   "theme_color": "#0c0b0f",
   "icons": [
+  {"src":"./maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"},
   {
     "src": "./icon-192.png",
     "sizes": "192x192",

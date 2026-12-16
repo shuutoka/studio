@@ -400,6 +400,12 @@ export function SuperDocWritingEditor({
   useEffect(() => {
     if (!ready) return;
     return registerActiveWritingDocument(volume.id, {
+      bookmark:()=>editorRef.current?.getInstance()?.ui.selection.current()?.selectionTarget??lastSelectionTargetRef.current,
+      restoreBookmark:target=>{
+        const instance=editorRef.current?.getInstance();
+        if(!instance||!isSelectionTarget(target))return false;
+        try{instance.focus();instance.ui.selection.apply(target);return true;}catch{return false;}
+      },
       flush: capture,
       metadata: () => {
         const { text, html, pageCount, outline, engine } = lastMetadataRef.current;

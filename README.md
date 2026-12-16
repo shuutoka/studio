@@ -1,6 +1,8 @@
-# Enfer Fatal Studio 0.4.0 — Core Renaissance
+# Enfer Fatal Studio 0.5.0 — Studio Experience
 
-Version de test. Utiliser localhost ou HTTPS avec Web Locks et IndexedDB. Ne jamais essayer cette version sur l’origine de production. Exporter d’abord une copie EFS depuis la 0.2.0 ; ne pas ouvrir les deux versions sur la même origine. Le bouton Sauvegardes permet de gérer les points et de sélectionner les projets d’un fichier. Les conflits d’identifiants sont refusés. Les points ne sont pas inclus dans le fichier téléchargé. Lire [le rapport Core](docs/Core-Renaissance-0.4.0.md) et [le journal](CHANGELOG.md). Ouvrir ce dossier dans VS Code, utiliser Bash (sous Windows : WSL), installer Node 22.13+ et npm. Tester sur une copie de vos données, hors production. Ne pas pousser sur main avant validation : le workflow publie automatiquement.
+[Guide de la version, validation et limites](docs/Studio-Experience-0.5.0.md). Pour tester la PWA : npm ci, npm run check, puis python -m http.server 8110 -d dist/client et ouvrir http://localhost:8110/. La prévisualisation en développement ne précache pas les ressources.
+
+Version de test. Utiliser localhost ou HTTPS avec Web Locks et IndexedDB. Ne jamais essayer cette version sur l’origine de production. Exporter d’abord une copie EFS depuis la version actuelle ; ne pas ouvrir les deux versions sur la même origine. Le bouton Sauvegardes permet de gérer les points et de sélectionner les projets d’un fichier. Les conflits d’identifiants sont refusés. Les points ne sont pas inclus dans le fichier téléchargé. Lire [le rapport Core](docs/Core-Renaissance-0.4.0.md) et [le journal](CHANGELOG.md). Ouvrir ce dossier dans VS Code, utiliser Bash (sous Windows : WSL), installer Node 22.13+ et npm. Tester sur une copie de vos données, hors production. Ne pas pousser sur main avant validation : le workflow publie automatiquement.
 
 Prototype d’un studio d’écriture local-first conçu pour GitHub Pages. Les projets
 sont conservés dans le navigateur et peuvent être sauvegardés dans une archive
