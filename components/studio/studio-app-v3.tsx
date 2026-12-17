@@ -11,6 +11,11 @@ import {Navigator} from "./navigator";
 import {initialTrail,readTrail,places,visit,type Place} from "@/lib/navigation";
 import { RecoveryPanel } from "./recovery-panel";
 import { checkpoint,recordDownload,recoveryStatus } from "@/lib/recovery";
+import {StudioLinks} from "./universe";
+import {universe} from "@/lib/universe";
+import {hash} from "@/lib/recovery";
+import {loadMedia} from "@/lib/studio-db";
+import {assets} from "@/lib/universe";
 import {AppPanel} from "./app-panel";
 import {createStudioBackup,collectBackup,referencedIds,mergeProjects,type StudioBackup} from "@/lib/project-file";
 import { GlobalLibrary } from "@/components/studio/global-library";
@@ -47,7 +52,7 @@ import {
 } from "@/lib/writing-editor-registry";
 import {
   deleteMedia, deleteStoredProject, loadProjects, loadSettings, persistMedia,
-  persistWorkspace, replaceLocalStudio,
+  protectCreativeMigration, persistWorkspace, replaceLocalStudio,
 } from "@/lib/studio-db";
 import {
   createBlankProject, createDefaultSettings, createId, PROJECT_TYPE_LABELS,
@@ -187,7 +192,7 @@ export function StudioAppV3() {
   useEffect(()=>{
     if(access!=="granted")return;
     let cancelled=false;
-    Promise.all([loadProjects(),loadSettings(),recoveryStatus()]).then(([list,prefs,history])=>{
+    protectCreativeMigration().then(count=>{if(count&&!cancelled)toast.info(count+" projet(s) antérieur(s) : copie avant Creative Universe conservée.");return Promise.all([loadProjects(),loadSettings(),recoveryStatus()]);}).then(([list,prefs,history])=>{
       if(cancelled)return;
       recoveryProjects.current=list.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
       recoverySettings.current=migrateLegacyFonts(list,prefs);
@@ -447,7 +452,7 @@ export function StudioAppV3() {
     await recordDownload();
   }
 
-  const importBackup = useCallback(async (file: File | undefined | null) => {
+  const importBackup = useCallback(async (file: File | undefined | null,previous?:string) => {
     if (file === undefined || replacing.current) return;
     if (loaded && activeProjectId) {
       toast.error("Pour importer, sauvegardez puis rouvrez le Studio depuis l’écran de démarrage.");
@@ -460,7 +465,7 @@ export function StudioAppV3() {
       if (!window.confirm("Remplacer tout l’espace local ? Un seul point de retour sera conservé. Conservez aussi une copie .efs externe.")) return;
       if (loaded) await persistWorkspace(projects, settings);
       if (!backup) {
-        await replaceLocalStudio(null);
+        await replaceLocalStudio(null,previous);
         setProjects(await loadProjects());
         setSettings(await loadSettings());
         setLoaded(true);
@@ -556,12 +561,26 @@ export function StudioAppV3() {
       id: createId("media"), projectId: activeProjectId, kind, name: file.name,
       mimeType: file.type || "application/octet-stream", createdAt: new Date().toISOString(), blob: file,
     }) satisfies StudioMedia);
-    await persistMedia(media);
-    return media.map((item) => item.id);
+    const cache=new Map<string,string>();
+    if(activeProject&&kind!=="font"){
+      for(const key of assets(activeProject)){
+        const old=await loadMedia(key);
+        if(old&&media.some(m=>m.blob.size===old.blob.size))cache.set(await hash(new Uint8Array(await old.blob.arrayBuffer())),key);
+      }
+    }
+    const ids:string[]=[],fresh:StudioMedia[]=[];
+    for(const item of media){
+      const fingerprint=await hash(new Uint8Array(await item.blob.arrayBuffer()));
+      const other=cache.get(fingerprint);
+      if(!other){fresh.push(item);cache.set(fingerprint,item.id)}
+      ids.push(other??item.id);
+    }
+    if(fresh.length)await persistMedia(fresh);
+    return [...new Set(ids)];
   }
 
-  async function removeUnshared(id:string,owner=activeProjectId){
-    if(referencedIds(projects.filter(p=>p.id!==owner),settings).has(id))return;
+  async function removeUnshared(id:string){
+    if(referencedIds(projects,settings).has(id))return;
     await deleteMedia(id);
   }
 
@@ -576,7 +595,7 @@ export function StudioAppV3() {
       });
       bannerMediaId = mediaId;
     }
-    if ((removeBanner || bannerFile) && project.bannerMediaId) await removeUnshared(project.bannerMediaId,project.id).catch(() => undefined);
+    if ((removeBanner || bannerFile) && project.bannerMediaId) await removeUnshared(project.bannerMediaId).catch(() => undefined);
     setProjects((current) => current.map((item) => item.id === project.id ? {
       ...item, cardColor, bannerMediaId, revision: item.revision + 1, updatedAt: new Date().toISOString(),
     } : item));
@@ -669,7 +688,32 @@ export function StudioAppV3() {
             toggle={key=>setTrail(t=>({...t,favorites:t.favorites.includes(key)?t.favorites.filter(k=>k!==key):[key,...t.favorites]}))}
             action={key=>{if(key==="create")setCreateDialogOpen(true);else if(key==="save")setManager(true);else if(key==="app")setAppPanel(true);else setSettingsDialogOpen(true);}}/>}
           {!loaded ? <LoadingView /> : <>
-            {activeProject && <ProjectWorkspace
+            {activeProject && <StudioLinks.Provider value={{p:activeProject,projects,update:updateActiveProject,upload:files=>uploadMedia(files,"board-image"),
+              transfer:(id,target)=>{
+                const source=activeProject.characters.find(c=>c.id===id);if(!source)return;
+                const newId=createId("character");
+                setProjects(old=>old.map(project=>{
+                  if(project.id!==target)return project;
+                  const d=structuredClone(project);
+                  d.characters.push({...structuredClone(source),id:newId,relations:[]});
+                  universe(d).cards[newId]=structuredClone(activeProject.universe?.cards[id]??{});
+                  d.revision++;d.updatedAt=new Date().toISOString();return d
+                }));toast.success("Copie créée avec ses images, sans les liens propres au projet d’origine.")
+              },
+              open:item=>{
+                if(!item.section)return;
+                const dest=all.find(v=>v.project===activeProject.id&&v.section===item.section&&v.item===(item.item??item.id));
+                if(dest)void go(dest);
+                else {setSection(item.section);if(item.section==="characters")setSelectedCharacterId(item.id);if(item.section==="notes")setSelectedNoteId(item.id)}
+                if(item.type==="Événement"){
+                  const event=activeProject.boards.find(b=>b.id===item.item)?.timeline?.events.find(e=>e.id===item.id);
+                  setTimeout(()=>window.dispatchEvent(new CustomEvent("cu-event",{detail:{id:item.id,board:item.item,date:event?.start}})),120)
+                }
+                if(item.type==="Chapitre"){
+                  const chapter=activeProject.volumes.find(v=>v.id===item.item)?.chapters.find(c=>c.id===item.id);
+                  if(chapter?.pages[0])selectWritingPage(chapter.pages[0].id)
+                }
+              }}}><ProjectWorkspace
               key={activeProject.id}
               boardId={boardId} onBoard={setBoardId} searchTarget={searchTarget}
               project={activeProject} section={section} selectedPageId={selectedPageId}
@@ -683,7 +727,7 @@ export function StudioAppV3() {
               onToggleFocus={() => setFocusMode((current) => !current)}
               onOpenSettings={() => setSettingsDialogOpen(true)}
               visible={projectOpen}
-            />}
+            /></StudioLinks.Provider>}
             {!projectOpen && (globalView === "library" ? (
             <GlobalLibrary projects={projects} onOpenCharacter={openGlobalCharacter} />
           ) : globalView === "media" ? (
@@ -739,6 +783,7 @@ export function StudioAppV3() {
             <Button variant="outline" onClick={()=>setAppPanel(true)}>Installation et accès hors ligne</Button>
             <Button variant="outline" onClick={()=>setManager(true)}>Gérer les sauvegardes</Button>
             <Button variant="outline" onClick={() => void importBackup(null)}>Annuler le dernier remplacement local</Button>
+            <Button variant="outline" onClick={()=>void importBackup(null,"before-creative")}>Restaurer la copie avant Creative Universe</Button>
             <Button variant="ghost" className="h-auto justify-start gap-4 p-4 text-left" onClick={startEmpty}><Plus className="size-5" /><span><span className="block font-semibold">Ne charger aucune donnée</span><span className="mt-1 block text-xs font-normal text-[#77717f]">Commencer cette session avec un espace vide</span></span></Button>
           </div>
           <button type="button" className="mx-auto text-xs text-[#8f8996] underline decoration-white/15 underline-offset-4 hover:text-white" onClick={() => setStartupLegalOpen(true)}>
@@ -785,7 +830,7 @@ function StudioSidebarV3({
     { id: "media" as const, label: "Visionneuse", icon: Images },
     { id: "settings" as const, label: "Paramètres", icon: Settings },
   ];
-  return <Sidebar collapsible="icon" className="border-r border-white/7 bg-[#111015]"><SidebarHeader className="px-3 py-4"><button className="flex items-center gap-3 rounded-xl p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#ef4f5f]" onClick={() => onGlobal("home")}><img src="./icon-192.png" alt=""className="size-9 shrink-0 rounded-xl object-cover"/><span className="min-w-0 group-data-[collapsible=icon]:hidden"><span className="block truncate text-sm font-bold">Enfer Fatal Studio</span><span className="block text-[11px] text-[#77717f]">Studio local · 0.5.0</span></span></button></SidebarHeader><SidebarSeparator className="bg-white/7" /><SidebarContent><SidebarGroup><SidebarGroupLabel>Studio</SidebarGroupLabel><SidebarMenu>{globalItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={!activeProject && globalView === item.id} onClick={() => onGlobal(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}<SidebarMenuItem><SidebarMenuButton tooltip="Nouveau projet" onClick={onCreate}><Plus /><span>Nouveau projet</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroup>{activeProject ? <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">{activeProject.name}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{sectionItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={section === item.id} onClick={() => onSectionChange(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}</SidebarMenu></SidebarGroupContent></SidebarGroup> : <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">Récents</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{recentProjects.map((project) => <SidebarMenuItem key={project.id}><SidebarMenuButton tooltip={project.name} onClick={() => onOpenProject(project)}><FileText /><span>{project.name}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>}</SidebarContent><SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton tooltip="Informations légales" isActive={!activeProject && globalView === "legal"} onClick={() => onGlobal("legal")}><Scale /><span>Informations légales</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu><button className={`flex items-center gap-2 rounded-lg p-2 text-xs group-data-[collapsible=icon]:justify-center ${dirty ? "bg-[#e6b35f]/8 text-[#e6b35f]" : "bg-[#58c68a]/8 text-[#7fc99c]"}`} onClick={onSave}><Save className="size-4" /><span className="group-data-[collapsible=icon]:hidden">{dirty ? "Sauvegarder les projets" : "Exporter les projets"}</span></button></SidebarFooter><SidebarRail /></Sidebar>;
+  return <Sidebar collapsible="icon" className="border-r border-white/7 bg-[#111015]"><SidebarHeader className="px-3 py-4"><button className="flex items-center gap-3 rounded-xl p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#ef4f5f]" onClick={() => onGlobal("home")}><img src="./icon-192.png" alt=""className="size-9 shrink-0 rounded-xl object-cover"/><span className="min-w-0 group-data-[collapsible=icon]:hidden"><span className="block truncate text-sm font-bold">Enfer Fatal Studio</span><span className="block text-[11px] text-[#77717f]">Studio local · 0.6.0</span></span></button></SidebarHeader><SidebarSeparator className="bg-white/7" /><SidebarContent><SidebarGroup><SidebarGroupLabel>Studio</SidebarGroupLabel><SidebarMenu>{globalItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={!activeProject && globalView === item.id} onClick={() => onGlobal(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}<SidebarMenuItem><SidebarMenuButton tooltip="Nouveau projet" onClick={onCreate}><Plus /><span>Nouveau projet</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroup>{activeProject ? <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">{activeProject.name}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{sectionItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={section === item.id} onClick={() => onSectionChange(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}</SidebarMenu></SidebarGroupContent></SidebarGroup> : <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">Récents</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{recentProjects.map((project) => <SidebarMenuItem key={project.id}><SidebarMenuButton tooltip={project.name} onClick={() => onOpenProject(project)}><FileText /><span>{project.name}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>}</SidebarContent><SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton tooltip="Informations légales" isActive={!activeProject && globalView === "legal"} onClick={() => onGlobal("legal")}><Scale /><span>Informations légales</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu><button className={`flex items-center gap-2 rounded-lg p-2 text-xs group-data-[collapsible=icon]:justify-center ${dirty ? "bg-[#e6b35f]/8 text-[#e6b35f]" : "bg-[#58c68a]/8 text-[#7fc99c]"}`} onClick={onSave}><Save className="size-4" /><span className="group-data-[collapsible=icon]:hidden">{dirty ? "Sauvegarder les projets" : "Exporter les projets"}</span></button></SidebarFooter><SidebarRail /></Sidebar>;
 }
 
 function StudioTopbarV3({ onApp,status,onManager,activeProject, globalView, section, dirty, extension, onHome, onSave }: { onApp:()=>void;status:string; onManager:()=>void; activeProject: StudioProject | null; globalView: GlobalView; section: Section; dirty: boolean; extension: "efs" | "zip"; onHome: () => void; onSave: () => void }) {

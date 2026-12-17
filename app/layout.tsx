@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./experience.css";
+import "./creative.css";
 
 export const metadata: Metadata = {
   title: "Enfer Fatal Studio",

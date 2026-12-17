@@ -1,3 +1,4 @@
+import {assets} from "./universe";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 import {migratePortable,verifyZip} from "./migrations/portable";
@@ -41,6 +42,7 @@ export async function downloadStudioBackup(
 
 export function referencedIds(projects: StudioProject[], settings: StudioSettings) {
   const referencedMediaIds = new Set([
+    ...projects.flatMap(assets),
     ...settings.customFonts.map((font) => font.mediaId),
     ...projects.flatMap((project) => project.bannerMediaId ? [project.bannerMediaId] : []),
     ...projects.flatMap((project) => project.volumes.map((volume) => writingDocumentMediaId(volume.id))),
@@ -125,7 +127,7 @@ export async function createStudioBackup(
   const savedSettings = { ...settings, savedRevision: settings.revision };
   const manifest = {
     format: "enfer-fatal-studio-backup",
-    formatVersion: 14,
+    formatVersion: 15,
     exportedAt: new Date().toISOString(),
     projectCount: savedProjects.length,
     media: manifestMedia,
@@ -185,7 +187,7 @@ export async function readStudioBackup(file: File): Promise<StudioBackup> {
     media?: ManifestMedia[];
   };
 
-  if (manifest.formatVersion !== undefined && (!Number.isInteger(manifest.formatVersion) || manifest.formatVersion > 14 || manifest.formatVersion < 1)) {
+  if (manifest.formatVersion !== undefined && (!Number.isInteger(manifest.formatVersion) || manifest.formatVersion > 15 || manifest.formatVersion < 1)) {
     throw new Error("Version de sauvegarde incompatible.");
   }
   for(const entry of manifest.media??[]){

@@ -180,7 +180,7 @@ test("creates and migrates persistent story boards", async () => {
   project.boards[0].folderId = "folder-timeline";
 
   const normalized = normalizeProject(project);
-  assert.equal(normalized.schemaVersion, 13);
+  assert.equal(normalized.schemaVersion, 14);
   assert.equal(normalized.boards[0].name, "Ligne temporelle");
   assert.equal(normalized.boards[0].nodes.length, 2);
   assert.equal(normalized.boards[0].edges[0].label, "Puis");
@@ -280,7 +280,7 @@ test("ships the native SuperDoc writing workspace and embeds documents in EFS ba
   assert.match(superdocEditor, /"ai"/);
   assert.match(superdocEditor, /persistWritingDocument/);
   assert.match(writingDocument, /writing-docx/);
-  assert.match(projectFile, /formatVersion:\s*14/);
+  assert.match(projectFile, /formatVersion:\s*15/);
 });
 
 test("keeps SuperDoc inside the Studio viewport without continuous fit-width feedback", async () => {
@@ -328,7 +328,7 @@ test("reconnects Writing 2.1 to Studio preferences and native DOCX metadata", as
   assert.equal(settings.schemaVersion, 9);
   assert.deepEqual(settings.personalDictionary["fr-FR"], []);
   assert.equal(settings.writingTheme, "follow");
-  assert.equal(project.schemaVersion, 13);
+  assert.equal(project.schemaVersion, 14);
   assert.equal(project.volumes[0].documentLanguage, "fr-FR");
   assert.equal(project.volumes[0].status, "draft");
   assert.equal(project.volumes[0].footerFormat, "page-of-total");
@@ -401,7 +401,7 @@ test("adds review drawings, anchored comments and per-volume paper formats witho
   project.volumes[0].pageFormat = "a5";
   project.volumes[0].documentDrawings = [{ id: "trait-1", pageIndex: 0, anchorBlockId: "A1B2C3D4", anchorParagraphIndex: 0, color: "#ef4f5f", size: 4, points: [{ x: 0.1, y: 0.2 }, { x: 0.2, y: 0.3 }] }];
   const normalized = normalizeProject(project);
-  assert.equal(normalized.schemaVersion, 13);
+  assert.equal(normalized.schemaVersion, 14);
   assert.equal(normalized.volumes[0].pageFormat, "a5");
   assert.equal(normalized.volumes[0].documentDrawings.length, 1);
   assert.equal(normalized.volumes[0].documentDrawings[0].anchorBlockId, "A1B2C3D4");
@@ -434,7 +434,7 @@ test("uses native SuperDoc proofing with a read-only local French provider", asy
   delete project.volumes[0].documentLanguage;
   delete project.volumes[0].spellcheckEnabled;
   const normalized = normalizeProject(project);
-  assert.equal(normalized.schemaVersion, 13);
+  assert.equal(normalized.schemaVersion, 14);
   assert.equal(normalized.volumes[0].documentLanguage, "fr-FR");
   assert.equal(normalized.volumes[0].spellcheckEnabled, true);
   assert.equal(WRITING_LANGUAGES.length, 5);

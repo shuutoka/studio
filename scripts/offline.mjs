@@ -5,8 +5,8 @@ import {join} from "node:path";
 
 const root="dist/client";
 const pkg=JSON.parse(await readFile("package.json","utf8"));
-const release={version:pkg.version,name:"Studio Experience",published:"2026-12-16",schema:14,
-  changes:["Onglets, favoris et recherche globale","Signets et comparaison des volumes","Interface tactile, partage et accès sans réseau"]};
+const release={version:pkg.version,name:"Creative Universe",published:"2026-12-17",schema:15,
+  changes:["Atelier graphique et calendriers","Encyclopédie et évolution des personnages","Références, ressources et objectifs"]};
 // Build asset: center the original app icon inside the adaptive safe area.
 await sharp("public/icon-512.png").resize(288,288).flatten({background:"#311b24"})
   .extend({top:112,bottom:112,left:112,right:112,background:"#311b24"}).png().toFile(join(root,"maskable-512.png"));

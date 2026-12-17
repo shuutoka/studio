@@ -29,7 +29,8 @@ import {
 import { toast } from "sonner";
 
 import { CharacterManager } from "@/components/studio/character-manager";
-import { BoardsWorkspace } from "@/components/studio/boards-workspace";
+import {Directory,Resources,Metadata,RichNote} from "./universe";
+import {Workshop as BoardsWorkspace} from "./workshop";
 import { MediaPreview } from "@/components/studio/media-preview";
 import { GoalsBoard } from "@/components/studio/goals-board";
 import { WritingExportButton } from "@/components/studio/writing-export-button";
@@ -72,7 +73,7 @@ export const sectionItems: Array<{ id: Section; label: string; icon: typeof Layo
   { id: "writing", label: "Écriture", icon: BookOpen },
   { id: "characters", label: "Personnages", icon: Users },
   { id: "boards", label: "Tableaux", icon: Network },
-  { id: "notes", label: "Notes", icon: NotebookPen },
+  { id: "notes", label: "Notes et univers", icon: NotebookPen },
 ];
 
 const projectStatusLabels = {
@@ -399,11 +400,12 @@ function NotesView({
   return (
     <div className="studio-page flex min-h-0 flex-1 flex-col px-5 py-8 sm:px-8 lg:px-12 lg:py-10">
       <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col">
-        <div className="mb-7 flex items-end justify-between gap-4"><div><div className="mb-2 text-xs font-semibold uppercase tracking-[.18em] text-[#ef6977]">Carnet</div><h1 className="text-3xl font-bold tracking-[-.03em] text-white">Notes</h1></div><Button className="bg-[#ef4f5f] text-white hover:bg-[#ff6675]" onClick={addNote}><Plus /> Ajouter</Button></div>
+        <div className="mb-7 flex items-end justify-between gap-4"><div><div className="mb-2 text-xs font-semibold uppercase tracking-[.18em] text-[#ef6977]">Carnet</div><h1 className="text-3xl font-bold tracking-[-.03em] text-white">Notes et encyclopédie</h1></div><Button className="bg-[#ef4f5f] text-white hover:bg-[#ff6675]" onClick={addNote}><Plus /> Ajouter</Button></div>
+        <Directory/><Resources/>
         {project.notes.length ? (
           <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[280px_1fr]">
             <div className="grid content-start gap-2 overflow-y-auto">{project.notes.map((note) => <button key={note.id} className={`rounded-xl border p-4 text-left transition ${note.id === selected?.id ? "border-[#ef4f5f]/35 bg-[#ef4f5f]/8" : "border-white/7 bg-[#131218] hover:border-white/13"}`} onClick={() => onSelectNote(note.id)}><span className="block truncate text-sm font-medium text-white">{note.title}</span><span className="mt-2 line-clamp-2 block text-xs leading-5 text-[#77717f]">{note.content || "Note vide"}</span></button>)}</div>
-            {selected && <section className="flex min-h-[430px] flex-col rounded-2xl border border-white/8 bg-[#131218] p-5 sm:p-7"><div className="flex items-center gap-2"><Input aria-label="Titre de la note" value={selected.title} className="h-auto flex-1 border-0 bg-transparent px-0 text-xl font-semibold text-white shadow-none focus-visible:ring-0" onChange={(event) => updateProject((draft) => { const target = draft.notes.find((note) => note.id === selected.id); if (target) target.title = event.target.value; })} /><Button aria-label="Supprimer la note" title="Supprimer la note" variant="ghost" size="icon-sm" className="text-[#77717f] hover:text-[#ff7885]" onClick={() => { updateProject((draft) => { draft.notes = draft.notes.filter((note) => note.id !== selected.id); }); const next = project.notes.find((note) => note.id !== selected.id); if (next) onSelectNote(next.id); }}><Trash2 /></Button></div><div className="my-5 h-px bg-white/7" /><textarea aria-label="Contenu de la note" value={selected.content} className="min-h-80 flex-1 resize-none bg-transparent text-sm leading-7 text-[#ddd8e5] outline-none" placeholder="Écrivez votre note…" onChange={(event) => updateProject((draft) => { const target = draft.notes.find((note) => note.id === selected.id); if (target) target.content = event.target.value; })} /></section>}
+            {selected && <section className="flex min-h-[430px] flex-col rounded-2xl border border-white/8 bg-[#131218] p-5 sm:p-7"><div className="flex items-center gap-2"><Input aria-label="Titre de la note" value={selected.title} className="h-auto flex-1 border-0 bg-transparent px-0 text-xl font-semibold text-white shadow-none focus-visible:ring-0" onChange={(event) => updateProject((draft) => { const target = draft.notes.find((note) => note.id === selected.id); if (target) target.title = event.target.value; })} /><Button aria-label="Supprimer la note" title="Supprimer la note" variant="ghost" size="icon-sm" className="text-[#77717f] hover:text-[#ff7885]" onClick={() => { if(!confirm("Supprimer cette fiche ?"))return; updateProject((draft) => { draft.notes = draft.notes.filter((note) => note.id !== selected.id); }); const next = project.notes.find((note) => note.id !== selected.id); if (next) onSelectNote(next.id); }}><Trash2 /></Button></div><Metadata id={selected.id} key={selected.id}/><RichNote text={selected.content}/><textarea aria-label="Contenu de la note" value={selected.content} className="min-h-80 flex-1 resize-none bg-transparent text-sm leading-7 text-[#ddd8e5] outline-none" placeholder="Écrivez votre note…" onChange={(event) => updateProject((draft) => { const target = draft.notes.find((note) => note.id === selected.id); if (target) target.content = event.target.value; })} /></section>}
           </div>
         ) : (
           <EmptyModule icon={NotebookPen} title="Aucune note" description="Gardez ici vos idées, recherches et rappels de continuité." onAdd={addNote} />

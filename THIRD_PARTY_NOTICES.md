@@ -1,5 +1,9 @@
 # Composants tiers
 
+## Creative Universe 0.6.0
+
+Atelier SVG, calendrier, dispositions et références développés dans le dépôt. Aucune nouvelle bibliothèque intégrée, aucun changement des dépendances antérieures. Les notices suivantes restent applicables.
+
 ## SuperDoc
 
 L’espace d’écriture utilise **SuperDoc**, le moteur DOCX développé par les

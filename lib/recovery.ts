@@ -1,3 +1,4 @@
+import {normalizeProject} from "./studio";
 import { openDatabase } from "./studio-db";
 import { checkResources, type StudioBackup } from "./project-file";
 
@@ -110,5 +111,5 @@ export async function restorePoint(id:string):Promise<StudioBackup>{
     const blob=await verified(digest);
     media.push({...info,blob:blob.slice(0,blob.size,info.mimeType)});
   }
-  return checkResources({...data,media});
+  return checkResources({...data,projects:data.projects.map(normalizeProject),media});
 }

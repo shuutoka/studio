@@ -1,5 +1,6 @@
 "use client";
 
+import {Directory,Metadata} from "./universe";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -74,7 +75,7 @@ export function CharacterManager({
     const query = search.trim().toLocaleLowerCase("fr");
     const matchesSearch =
       !query ||
-      [character.name, character.role, character.species, ...character.tags]
+      [character.name,character.role,character.species,...character.tags,project.universe?.cards[character.id]?.aliases,project.universe?.cards[character.id]?.folder]
         .join(" ")
         .toLocaleLowerCase("fr")
         .includes(query);
@@ -165,6 +166,7 @@ export function CharacterManager({
           </Button>
         </div>
 
+        <Directory person/>
         {project.characters.length ? (
           <div className="grid gap-5 xl:grid-cols-[330px_1fr]">
             <aside className="min-w-0">
@@ -226,6 +228,7 @@ export function CharacterManager({
 
             {selected && (
               <section className="min-w-0 rounded-2xl border border-white/8 bg-[#131218] p-5 sm:p-7">
+                <Metadata id={selected.id} key={selected.id} person/>
                 <div className="mb-6 flex flex-col gap-4 border-b border-white/7 pb-6 sm:flex-row sm:items-center">
                   <MediaPreview mediaId={selected.thumbnailImageId ?? selected.imageIds[0]} alt={selected.name} className="size-20 shrink-0 rounded-2xl" expandable gallery={selected.imageIds.map((id, index) => ({ id, alt: `${selected.name} ${index + 1}` }))} characterLinking={characterLinking} />
                   <div className="min-w-0 flex-1">

@@ -1,3 +1,13 @@
+# 0.6.0 — Creative Universe · 17 décembre 2026
+
+Version candidate basée sur 0.5.0. Pas de suppression. Aucune dépendance ajoutée ou retirée. Lire docs/Creative-Universe-0.6.0.md avant import.
+
+- Atelier SVG partagé : dix modes, transformations, liens, modèles, dossiers, export, tactile.
+- Temps : pistes, périodes, calendrier, ordre du récit, alertes facultatives.
+- Fiches et notes : états, classement, modèles, relations inverses, images réutilisées, objectifs chiffrés.
+- Données : projet 14, EFS 15, copie avant migration locale, rejet des connexions illisibles.
+- Validation : tests/universe.test.mjs et tests/creative.py. Pas de changement du moteur DOCX.
+
 # 0.5.0 — Studio Experience • 16 décembre 2026
 
 À partir de Core 0.4.0, sans suppression ni conversion EFS. SuperDoc maintenu.

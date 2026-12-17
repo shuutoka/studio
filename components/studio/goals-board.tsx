@@ -1,5 +1,6 @@
 "use client";
 
+import {GoalProgress} from "./universe";
 import { useState } from "react";
 import { CheckCircle2, Circle, Plus, Trash2 } from "lucide-react";
 
@@ -78,7 +79,7 @@ export function GoalsBoard({
                         }
                       />
                       <div className="min-w-0 flex-1">
-                        <p className={`text-sm font-medium ${goal.status === "done" ? "text-[#7f7985] line-through" : "text-[#e6e1e9]"}`}>{goal.title}</p>
+                        <p className={`text-sm font-medium ${goal.status === "done" ? "text-[#7f7985] line-through" : "text-[#e6e1e9]"}`}>{goal.title}</p><GoalProgress goal={goal}/>
                         <textarea
                           aria-label={`Description de ${goal.title}`}
                           value={goal.description}

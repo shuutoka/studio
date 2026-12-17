@@ -19,9 +19,9 @@ export function places(projects:StudioProject[],full=false){
     };
     add("dashboard",p.name,undefined,p.description);
     for(const v of p.volumes)add("writing",v.title,v.id,v.documentText);
-    for(const c of p.characters)add("characters",c.name,c.id,full?[c.tags.join(" "),c.notes,c.description,c.role].join(" "):"");
-    for(const n of p.notes)add("notes",n.title,n.id,n.content);
-    for(const b of p.boards)add("boards",b.name,b.id,full?b.nodes.map(n=>n.title+" "+n.text).join(" "):"");
+    for(const c of p.characters)add("characters",c.name,c.id,full?[c.tags.join(" "),c.notes,c.description,c.role,JSON.stringify(p.universe?.cards[c.id]??{})].join(" "):"");
+    for(const n of p.notes)add("notes",n.title,n.id,full?n.content+" "+JSON.stringify(p.universe?.cards[n.id]??{}):"");
+    for(const b of p.boards)add("boards",b.name,b.id,full?[...b.nodes.map(n=>n.title+" "+n.text),...(b.timeline?.events??[]).map(e=>e.title+" "+e.detail+" "+e.category)].join(" "):"");
     for(const [kind,label] of [["notes","Carnet"],["characters","Fiches"],["boards","Tous les tableaux"]] as const)add(kind,label);
   }
   return all;

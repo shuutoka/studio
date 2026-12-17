@@ -53,6 +53,23 @@ export function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
+export async function protectCreativeMigration(){
+ const database=await openDatabase();
+ try{
+  return await new Promise<number>((resolve,reject)=>{
+   const tx=database.transaction([PROJECT_STORE,MEDIA_STORE,SETTINGS_STORE],"readwrite");
+   const store=tx.objectStore(SETTINGS_STORE),req=tx.objectStore(PROJECT_STORE).getAll();
+   let count=0;
+   req.onsuccess=()=>{
+    count=req.result.filter(p=>Number(p.schemaVersion??0)<14).length;
+    if(!count)return;
+    const previous=store.get("before-creative"),prefs=store.get("studio-settings"),files=tx.objectStore(MEDIA_STORE).getAll();
+    files.onsuccess=()=>{if(!previous.result)store.put({id:"before-creative",projects:req.result,settings:prefs.result??normalizeSettings(null),media:files.result})};
+   };
+   tx.oncomplete=()=>resolve(count);tx.onabort=()=>reject(tx.error??Error("Copie préalable impossible"));
+  });
+ }finally{database.close()}
+}
 export async function loadProjects(): Promise<StudioProject[]> {
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
@@ -216,7 +233,7 @@ const CHECKPOINT = "before-replacement";
 // Une seule copie de sécurité brute, hors du format EFS. Lectures, copie et
 // remplacement dans une même transaction : un quota dépassé annule le tout.
 export async function replaceLocalStudio(
-  incoming: { projects: StudioProject[]; settings: StudioSettings; media: StudioMedia[] } | null,
+  incoming: { projects: StudioProject[]; settings: StudioSettings; media: StudioMedia[] } | null, previous=CHECKPOINT,
 ) {
   const database = await openDatabase();
   return new Promise<void>((resolve, reject) => {
@@ -229,7 +246,7 @@ export async function replaceLocalStudio(
     const oldProjects = projects.getAll();
     const oldMedia = media.getAll();
     const oldSettings = settings.get("studio-settings");
-    const checkpoint = settings.get(CHECKPOINT);
+    const checkpoint = settings.get(previous);
     checkpoint.onsuccess = () => {
       try {
         const next = incoming ?? checkpoint.result;

@@ -13,7 +13,7 @@ class Handler(SimpleHTTPRequestHandler):
         if mode=="fault" and self.path=="/proofing/fr.dic":
             return self.send_error(503)
         if mode!="original" and self.path=="/sw.js":
-            data=(root/"sw.js").read_text().replace('"version":"0.5.0"','"version":"0.5.1"').replace('"id":"','"id":"'+mode).encode()
+            data=(root/"sw.js").read_text().replace('"version":"0.6.0"','"version":"0.6.1"').replace('"id":"','"id":"'+mode).encode()
             self.send_response(200)
             self.send_header("Content-Type","text/javascript")
             self.end_headers()
@@ -121,7 +121,7 @@ with sync_playwright() as pw:
     print("interrupted install rejected")
     mode="new"
     assert update()=="installed"
-    txt("Mise à jour 0.5.1 disponible").click()
+    txt("Mise à jour 0.6.1 disponible").click()
     txt("Mettre à jour plus tard").click()
     expect(paper).to_contain_text("Vallée")
     expect(p.locator("[role=dialog]")).to_have_count(0)
@@ -131,7 +131,7 @@ with sync_playwright() as pw:
         txt("Mettre à jour maintenant").click()
     expect(paper).to_contain_text("Vallée",timeout=30000)
     label("Application et mises à jour").click()
-    expect(txt("Studio Experience · 0.5.1")).to_be_visible()
+    expect(txt("Creative Universe · 0.6.1")).to_be_visible()
     p.keyboard.press("Escape")
     label("Gérer les sauvegardes").click()
     expect(p.get_by_text("Avant mise à jour ·",exact=False).first).to_be_visible()
