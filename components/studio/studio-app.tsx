@@ -29,7 +29,8 @@ import {
 import { toast } from "sonner";
 
 import { CharacterManager } from "@/components/studio/character-manager";
-import { BoardsWorkspace } from "@/components/studio/boards-workspace";
+import {Directory,Resources,Metadata,RichNote} from "./universe";
+import {Workshop as BoardsWorkspace} from "./workshop";
 import { MediaPreview } from "@/components/studio/media-preview";
 import { GoalsBoard } from "@/components/studio/goals-board";
 import { WritingExportButton } from "@/components/studio/writing-export-button";
@@ -72,7 +73,7 @@ export const sectionItems: Array<{ id: Section; label: string; icon: typeof Layo
   { id: "writing", label: "Écriture", icon: BookOpen },
   { id: "characters", label: "Personnages", icon: Users },
   { id: "boards", label: "Tableaux", icon: Network },
-  { id: "notes", label: "Notes", icon: NotebookPen },
+  { id: "notes", label: "Notes et univers", icon: NotebookPen },
 ];
 
 const projectStatusLabels = {
@@ -108,7 +109,7 @@ export function HomeView({
   onOpen,
   onDelete,
   onLibrary,
-  onCustomize,
+  onCustomize, onWrite,
 }: {
   projects: StudioProject[];
   onCreate: () => void;
@@ -116,6 +117,7 @@ export function HomeView({
   onOpen: (project: StudioProject) => void;
   onDelete: (project: StudioProject) => void;
   onLibrary: () => void;
+  onWrite:(project:StudioProject)=>void;
   onCustomize?: (project: StudioProject, cardColor: string, bannerFile: File | null, removeBanner: boolean) => Promise<void> | void;
 }) {
   const [customizing, setCustomizing] = useState<StudioProject | null>(null);
@@ -136,8 +138,8 @@ export function HomeView({
         <section className="mb-9 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
             <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-[#ef6977]"><Sparkles className="size-3.5" /> Atelier narratif</div>
-            <h1 className="text-3xl font-bold tracking-[-.035em] text-white sm:text-4xl">Bienvenue dans votre espace de création.</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#96909e] sm:text-base">Reprenez un manuscrit, développez vos personnages ou ouvrez une sauvegarde. Tout reste sur cet appareil.</p>
+            <h1 className="text-3xl font-bold tracking-[-.035em] text-white sm:text-4xl">Mes projets</h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-[#96909e] sm:text-base">Ctrl + K pour retrouver un passage, une note ou un personnage.</p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Button variant="outline" className="border-white/10 bg-white/3 text-[#ddd8e5] hover:bg-white/7 hover:text-white" onClick={onLibrary}><Library /> Bibliothèque</Button>
@@ -170,13 +172,13 @@ export function HomeView({
                         <span className="absolute top-4 right-4 rounded-full border border-white/10 bg-black/20 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[.12em] text-white/70 backdrop-blur">{PROJECT_TYPE_LABELS[project.projectType]}</span>
                       </div>
                       <div className="p-5">
-                        <div className="flex items-start justify-between gap-4"><div className="min-w-0"><h3 className="truncate font-semibold text-white">{project.name}</h3><p className="mt-1 flex items-center gap-1.5 text-xs text-[#77717f]"><Clock3 className="size-3" /> Modifié {formatDate(project.updatedAt)}</p></div>{dirty && <span className="mt-1 size-2 shrink-0 rounded-full bg-[#e6b35f]" title="Non enregistré" />}</div>
+                        <div className="flex items-start justify-between gap-4"><div className="min-w-0"><h3 className="truncate font-semibold text-white">{project.name}</h3><p className="mt-1 flex items-center gap-1.5 text-xs text-[#77717f]"><Clock3 className="size-3" /> Modifié {formatDate(project.updatedAt)}</p></div>{dirty && <span className="mt-1 size-2 shrink-0 rounded-full bg-[#e6b35f]" title="Modifié depuis le dernier export" />}</div>
                         <div className="mt-5"><div className="mb-2 flex justify-between text-xs"><span className="text-[#8f8996]">Progression</span><span className="font-medium text-[#dcd7e3]">{stats.progress}%</span></div><Progress value={stats.progress} className="h-1.5 bg-white/7 [&>div]:bg-[#ef4f5f]" /></div>
                         <div className="mt-4 flex gap-4 text-xs text-[#77717f]"><span>{stats.pages} pages</span><span>{stats.words.toLocaleString("fr-FR")} mots</span><span>{stats.characters} pers.</span></div>
                       </div>
                     </button>
                     <div className="flex justify-between border-t border-white/7 px-3 py-2">
-                      <Button variant="ghost" size="sm" className="text-[#aaa4b4] hover:bg-white/6 hover:text-white" onClick={() => onOpen(project)}>Ouvrir <ChevronRight /></Button>
+                      <Button variant="ghost" size="sm" className="text-[#aaa4b4] hover:bg-white/6 hover:text-white" onClick={() => onWrite(project)}>Écrire <ChevronRight /></Button>
                       <div className="flex"><Button variant="ghost" size="sm" className="text-[#aaa4b4] hover:bg-white/6 hover:text-white" onClick={() => { setCustomizing(project); setCustomColor(project.cardColor); setCustomBanner(null); setRemoveBanner(false); }}><Settings2 /> Personnaliser</Button><Button variant="ghost" size="sm" className="text-[#8c6670] hover:bg-[#ef4f5f]/10 hover:text-[#ff7c89]" onClick={() => onDelete(project)}><Trash2 /> Supprimer</Button></div>
                     </div>
                   </article>
@@ -200,6 +202,7 @@ function StatTile({ icon: Icon, label, value }: { icon: typeof FileText; label: 
 }
 
 export function ProjectWorkspace({
+  boardId,onBoard,searchTarget,
   project,
   section,
   selectedPageId,
@@ -222,6 +225,7 @@ export function ProjectWorkspace({
 }: {
   project: StudioProject;
   section: Section;
+  boardId:string|null;onBoard:(id:string|null)=>void;searchTarget:{volumeId:string;text:string;token:number}|null;
   selectedPageId: string | null;
   selectedCharacterId: string | null;
   selectedNoteId: string | null;
@@ -244,10 +248,10 @@ export function ProjectWorkspace({
   const effectiveUpdateSettings = updateSettings ?? (() => undefined);
   return <>
     <div className={visible && section === "writing" ? "contents" : "hidden"} aria-hidden={!visible || section !== "writing"}>
-      <WritingWorkspace project={project} selectedPageId={selectedPageId} onSelectPage={onSelectPage} updateProject={updateProject} settings={effectiveSettings} updateSettings={effectiveUpdateSettings} focusMode={focusMode} onToggleFocus={onToggleFocus} onOpenSettings={onOpenSettings} active={visible && section === "writing"} />
+      <WritingWorkspace searchTarget={searchTarget} project={project} selectedPageId={selectedPageId} onSelectPage={onSelectPage} updateProject={updateProject} settings={effectiveSettings} updateSettings={effectiveUpdateSettings} focusMode={focusMode} onToggleFocus={onToggleFocus} onOpenSettings={onOpenSettings} active={visible && section === "writing"} />
     </div>
     {visible && section === "characters" && <CharacterManager project={project} selectedCharacterId={selectedCharacterId} onSelectCharacter={onSelectCharacter} updateProject={updateProject} uploadMedia={uploadMedia} removeMedia={removeMedia} />}
-    {visible && section === "boards" && <BoardsWorkspace project={project} updateProject={updateProject} uploadMedia={uploadMedia} onOpenCharacter={onOpenCharacter ?? onSelectCharacter} />}
+    {visible && section === "boards" && <BoardsWorkspace key={boardId??"boards"} activeBoardId={boardId} setActiveBoardId={onBoard} project={project} updateProject={updateProject} uploadMedia={uploadMedia} onOpenCharacter={onOpenCharacter ?? onSelectCharacter} />}
     {visible && section === "notes" && <NotesView project={project} selectedNoteId={selectedNoteId} onSelectNote={onSelectNote} updateProject={updateProject} />}
     {visible && section === "dashboard" && <DashboardView project={project} updateProject={updateProject} uploadMedia={uploadMedia} removeMedia={removeMedia} onDeleteProject={onDeleteProject} />}
   </>;
@@ -396,11 +400,12 @@ function NotesView({
   return (
     <div className="studio-page flex min-h-0 flex-1 flex-col px-5 py-8 sm:px-8 lg:px-12 lg:py-10">
       <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col">
-        <div className="mb-7 flex items-end justify-between gap-4"><div><div className="mb-2 text-xs font-semibold uppercase tracking-[.18em] text-[#ef6977]">Carnet</div><h1 className="text-3xl font-bold tracking-[-.03em] text-white">Notes</h1></div><Button className="bg-[#ef4f5f] text-white hover:bg-[#ff6675]" onClick={addNote}><Plus /> Ajouter</Button></div>
+        <div className="mb-7 flex items-end justify-between gap-4"><div><div className="mb-2 text-xs font-semibold uppercase tracking-[.18em] text-[#ef6977]">Carnet</div><h1 className="text-3xl font-bold tracking-[-.03em] text-white">Notes et encyclopédie</h1></div><Button className="bg-[#ef4f5f] text-white hover:bg-[#ff6675]" onClick={addNote}><Plus /> Ajouter</Button></div>
+        <Directory/><Resources/>
         {project.notes.length ? (
           <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[280px_1fr]">
             <div className="grid content-start gap-2 overflow-y-auto">{project.notes.map((note) => <button key={note.id} className={`rounded-xl border p-4 text-left transition ${note.id === selected?.id ? "border-[#ef4f5f]/35 bg-[#ef4f5f]/8" : "border-white/7 bg-[#131218] hover:border-white/13"}`} onClick={() => onSelectNote(note.id)}><span className="block truncate text-sm font-medium text-white">{note.title}</span><span className="mt-2 line-clamp-2 block text-xs leading-5 text-[#77717f]">{note.content || "Note vide"}</span></button>)}</div>
-            {selected && <section className="flex min-h-[430px] flex-col rounded-2xl border border-white/8 bg-[#131218] p-5 sm:p-7"><div className="flex items-center gap-2"><Input aria-label="Titre de la note" value={selected.title} className="h-auto flex-1 border-0 bg-transparent px-0 text-xl font-semibold text-white shadow-none focus-visible:ring-0" onChange={(event) => updateProject((draft) => { const target = draft.notes.find((note) => note.id === selected.id); if (target) target.title = event.target.value; })} /><Button aria-label="Supprimer la note" title="Supprimer la note" variant="ghost" size="icon-sm" className="text-[#77717f] hover:text-[#ff7885]" onClick={() => { updateProject((draft) => { draft.notes = draft.notes.filter((note) => note.id !== selected.id); }); const next = project.notes.find((note) => note.id !== selected.id); if (next) onSelectNote(next.id); }}><Trash2 /></Button></div><div className="my-5 h-px bg-white/7" /><textarea aria-label="Contenu de la note" value={selected.content} className="min-h-80 flex-1 resize-none bg-transparent text-sm leading-7 text-[#ddd8e5] outline-none" placeholder="Écrivez votre note…" onChange={(event) => updateProject((draft) => { const target = draft.notes.find((note) => note.id === selected.id); if (target) target.content = event.target.value; })} /></section>}
+            {selected && <section className="flex min-h-[430px] flex-col rounded-2xl border border-white/8 bg-[#131218] p-5 sm:p-7"><div className="flex items-center gap-2"><Input aria-label="Titre de la note" value={selected.title} className="h-auto flex-1 border-0 bg-transparent px-0 text-xl font-semibold text-white shadow-none focus-visible:ring-0" onChange={(event) => updateProject((draft) => { const target = draft.notes.find((note) => note.id === selected.id); if (target) target.title = event.target.value; })} /><Button aria-label="Supprimer la note" title="Supprimer la note" variant="ghost" size="icon-sm" className="text-[#77717f] hover:text-[#ff7885]" onClick={() => { if(!confirm("Supprimer cette fiche ?"))return; updateProject((draft) => { draft.notes = draft.notes.filter((note) => note.id !== selected.id); }); const next = project.notes.find((note) => note.id !== selected.id); if (next) onSelectNote(next.id); }}><Trash2 /></Button></div><Metadata id={selected.id} key={selected.id}/><RichNote text={selected.content}/><textarea aria-label="Contenu de la note" value={selected.content} className="min-h-80 flex-1 resize-none bg-transparent text-sm leading-7 text-[#ddd8e5] outline-none" placeholder="Écrivez votre note…" onChange={(event) => updateProject((draft) => { const target = draft.notes.find((note) => note.id === selected.id); if (target) target.content = event.target.value; })} /></section>}
           </div>
         ) : (
           <EmptyModule icon={NotebookPen} title="Aucune note" description="Gardez ici vos idées, recherches et rappels de continuité." onAdd={addNote} />

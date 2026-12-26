@@ -10,7 +10,7 @@ async function open(dir){
   const root=resolve(dir);
   return createServer({root,configFile:false,server:{middlewareMode:true,hmr:false,ws:false},resolve:{alias:{"@":root}}});
 }
-const old=await open("../legacy020");
+const old=await open(process.env.LEGACY??"../legacy020");
 const core=await open(".");
 try{
   const {createBlankProject,createDefaultSettings}=await old.ssrLoadModule("/lib/studio.ts");
@@ -26,6 +26,6 @@ try{
     const data=await readStudioBackup(archive.blob);
     assert.deepEqual(data.projects[0].notes,p.notes);
     assert.deepEqual(await doc.arrayBuffer(),await data.media[0].blob.arrayBuffer());
-    console.log(ext,"0.2.0 → Core OK");
+    console.log(ext,process.env.LEGACY??"0.2.0","→ Creative OK");
   }
 }finally{await old.close();await core.close();}

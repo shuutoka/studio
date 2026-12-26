@@ -41,7 +41,7 @@ test("synthetic efstudio.zip keeps HTML and does not change original", async () 
 });
 test("rejects unreadable, incomplete, duplicate and future archives",async()=>{
   await assert.rejects(readStudioBackup(new Blob(["bad"])),/valide/);
-  for(const [m,d] of [[{formatVersion:15},data],[{projectCount:2},data],[{},{}],
+  for(const [m,d] of [[{formatVersion:16},data],[{projectCount:2},data],[{},{}],
     [{media:[{path:"missing"}]},data],[{},{projects:[original,original]}],
     [{},{projects:[{...original,schemaVersion:99}]}]]) {
     await assert.rejects(readStudioBackup(fixture({...manifest,...m},d)));

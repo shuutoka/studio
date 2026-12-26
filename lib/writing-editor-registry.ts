@@ -1,6 +1,8 @@
 import type { FooterFormat, FooterType, PageFormat, StudioVolume, WritingLanguage } from "@/lib/studio";
 
 export type ActiveWritingDocument = {
+  bookmark:()=>unknown;
+  restoreBookmark:(target:unknown)=>boolean;
   flush: () => Promise<void>;
   metadata: () => Pick<StudioVolume, 'documentText' | 'documentHtml' | 'documentPageCount' | 'documentOutline' | 'documentEngine'>;
   saveSessionState: () => Promise<void>;

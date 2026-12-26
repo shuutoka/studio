@@ -1,7 +1,7 @@
 import { normalizeProject, type StudioProject } from "../studio";
 
 export function migratePortable(raw:unknown[], version:number, report:string[]){
-  if(!Number.isInteger(version)||version<1||version>14)throw new Error("Version de sauvegarde incompatible.");
+  if(!Number.isInteger(version)||version<1||version>15)throw new Error("Version de sauvegarde incompatible.");
   const output:StudioProject[]=[];
   for(const entry of raw){
     if(!entry||typeof entry!=="object")throw new Error("Projet illisible.");
@@ -17,6 +17,7 @@ export function migratePortable(raw:unknown[], version:number, report:string[]){
       if(!v.documentEngine && version<14) v.documentEngine="legacy-html";
     }
     const p=normalizeProject(input);
+    if(version<15)report.push(p.name+' : format '+version+' → 15, '+p.boards.length+' tableaux, '+p.notes.length+' notes, '+p.characters.length+' personnages.');
     for(const field of ["characters","volumes","boards","notes","goals","boardFolders","customFonts"] as const){
       if(input[field]!=null&&(!Array.isArray(input[field])||input[field]?.length!==p[field].length))
         throw new Error(p.name+" : conversion incomplète ("+field+"). Original intact.");

@@ -110,8 +110,10 @@ function newNode(kind: BoardNodeKind, index: number): StudioBoardNode {
 }
 
 export function BoardsWorkspace({
+  activeBoardId,setActiveBoardId,
   project, updateProject, uploadMedia, onOpenCharacter,
 }: {
+  activeBoardId:string|null;setActiveBoardId:(id:string|null)=>void;
   project: StudioProject;
   updateProject: (mutate: (draft: StudioProject) => void) => void;
   uploadMedia: (files: File[], kind: StudioMedia["kind"]) => Promise<string[]>;
@@ -121,7 +123,7 @@ export function BoardsWorkspace({
     () => [...project.boards].sort((a, b) => a.order - b.order),
     [project.boards],
   );
-  const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
+
   const [tool, setTool] = useState<BoardTool>("select");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);

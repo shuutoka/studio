@@ -7,9 +7,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import {Navigator} from "./navigator";
+import {initialTrail,readTrail,places,visit,type Place} from "@/lib/navigation";
 import { RecoveryPanel } from "./recovery-panel";
 import { checkpoint,recordDownload,recoveryStatus } from "@/lib/recovery";
-import {collectBackup,referencedIds,mergeProjects,type StudioBackup} from "@/lib/project-file";
+import {StudioLinks} from "./universe";
+import {universe} from "@/lib/universe";
+import {hash} from "@/lib/recovery";
+import {loadMedia} from "@/lib/studio-db";
+import {assets} from "@/lib/universe";
+import {AppPanel} from "./app-panel";
+import {createStudioBackup,collectBackup,referencedIds,mergeProjects,type StudioBackup} from "@/lib/project-file";
 import { GlobalLibrary } from "@/components/studio/global-library";
 import { LegalInformation } from "@/components/studio/legal-information";
 import { MediaGallery } from "@/components/studio/media-gallery";
@@ -44,7 +52,7 @@ import {
 } from "@/lib/writing-editor-registry";
 import {
   deleteMedia, deleteStoredProject, loadProjects, loadSettings, persistMedia,
-  persistWorkspace, replaceLocalStudio,
+  protectCreativeMigration, persistWorkspace, replaceLocalStudio,
 } from "@/lib/studio-db";
 import {
   createBlankProject, createDefaultSettings, createId, PROJECT_TYPE_LABELS,
@@ -92,6 +100,83 @@ export function StudioAppV3() {
   const enabledFonts = settings.customFonts.filter((font) => font.enabled);
   useProjectFonts(enabledFonts);
 
+  const replacing=useRef(false);
+  useEffect(()=>{
+    const vp=window.visualViewport;
+    const root=document.documentElement;
+    let width=0, baseline=0;
+    function resize(){
+      const height=vp?.height??innerHeight;
+      if(width!==innerWidth){ width=innerWidth; baseline=innerHeight; }
+      baseline=Math.max(baseline,innerHeight);
+      const editing=document.activeElement?.matches("[data-v2-ime-host],.superdoc-writing-shell [contenteditable=true]");
+      const keyboard=editing && (vp?.scale??1)<=1.05 && baseline-height>Math.min(110,baseline*.22);
+      root.style.setProperty("--xp-height",height+"px");
+      root.style.setProperty("--mw-top",(vp?.offsetTop??0)+"px");
+      root.toggleAttribute("data-writing-keyboard",!!keyboard);
+    }
+    resize();vp?.addEventListener("resize",resize);
+    vp?.addEventListener("scroll",resize);
+    document.addEventListener("focusin",resize);
+    document.addEventListener("focusout",resize);
+    window.addEventListener("resize",resize);
+    return ()=>{vp?.removeEventListener("scroll",resize);document.removeEventListener("focusin",resize);document.removeEventListener("focusout",resize);vp?.removeEventListener("resize",resize);window.removeEventListener("resize",resize);};
+  },[]);
+  const [boardId,setBoardId]=useState<string|null>(null);
+  const [trail,setTrail]=useState(initialTrail);
+  const [searchTarget,setSearchTarget]=useState<{volumeId:string;text:string;token:number}|null>(null);
+  const [appPanel,setAppPanel]=useState(false);
+  const all=useMemo(()=>places(projects),[projects]);
+  const volume=activeProject?.volumes.find(v=>v.chapters.some(c=>c.pages.some(p=>p.id===selectedPageId)))??activeProject?.volumes[0];
+  const item=section==="writing"?volume?.id:section==="notes"?selectedNoteId:section==="characters"?selectedCharacterId:section==="boards"?boardId:null;
+  const current=projectOpen&&activeProject?JSON.stringify([activeProject.id,section,item??null]):globalView;
+  const previousKey=useRef("");
+  const goIndex=useRef<number|undefined>(undefined);
+  const navToken=useRef(0);
+  const updateReady=useRef(false);
+  useEffect(()=>{
+    if(!loaded||previousKey.current===current)return;
+    previousKey.current=current;
+    const index=goIndex.current;
+    goIndex.current=undefined;
+    queueMicrotask(()=>setTrail(t=>visit(t,current,index)));
+  },[current,loaded]);
+  useEffect(()=>{
+    if(!loaded||trail.index<0)return;
+    try{localStorage.setItem("efs:tabs:1",JSON.stringify(trail));}catch{}
+  },[trail,loaded]);
+  const go=async(p:Place,index?:number,term?:string)=>{
+    const seq=++navToken.current;
+    if(p.project&&p.project!==activeProjectId&&activeProjectId){
+      try{await Promise.all([flushOpenWritingDocuments(),saveOpenWritingDocumentSessions()]);}
+      catch{toast.error("Document non enregistré. Changement annulé.");return;}
+    }
+    if(seq!==navToken.current||replacing.current)return;
+    setFocusMode(false);
+    if(p.key!==current)goIndex.current=index;
+    if(p.global){showGlobal(p.global);return;}
+    const project=projects.find(q=>q.id===p.project);
+    if(!project||!p.section)return;
+    if(project.id!==activeProjectId){
+      setSelectedPageId(selectedPageByProjectRef.current.get(project.id)??firstPageId(project));
+      setSelectedCharacterId(project.characters[0]?.id??null);setSelectedNoteId(project.notes[0]?.id??null);setBoardId(null);
+    }
+    setActiveProjectId(project.id);setProjectOpen(true);setSection(p.section);
+    if(p.section==="boards")setBoardId(p.item??null);
+    if(p.section==="characters")setSelectedCharacterId(p.item??project.characters[0]?.id??null);
+    if(p.section==="notes")setSelectedNoteId(p.item??project.notes[0]?.id??null);
+    if(p.section==="writing"){
+      const v=project.volumes.find(v=>v.id===p.item);
+      const page=v?.chapters[0]?.pages[0]?.id;
+      if(page){setSelectedPageId(page);selectedPageByProjectRef.current.set(project.id,page);}
+      setSearchTarget(v&&term?{volumeId:v.id,text:term,token:seq}:null);
+    }
+  };
+  function closeTab(key:string){
+    const remaining=trail.tabs.filter(k=>k!==key);
+    if(key===current)void go(remaining.slice().reverse().map(k=>all.find(p=>p.key===k)).find(Boolean)??all[0]);
+    setTrail(t=>({...t,tabs:remaining}));
+  }
   const [manager,setManager]=useState(false);
   const [access,setAccess]=useState<"waiting"|"locked"|"granted">("waiting");
   const [local,setLocal]=useState("Chargement…");
@@ -100,7 +185,7 @@ export function StudioAppV3() {
   const modified=useRef(new Set<string>());
   const generation=useRef(0);
   const recorded=useRef(0);
-  const replacing=useRef(false);
+
   const running=useRef(false);
   const revision=useRef(0);
   const [initialised,setInitialised]=useState(false);
@@ -119,13 +204,26 @@ export function StudioAppV3() {
   useEffect(()=>{
     if(access!=="granted")return;
     let cancelled=false;
-    Promise.all([loadProjects(),loadSettings(),recoveryStatus()]).then(([list,prefs,history])=>{
+    protectCreativeMigration().then(count=>{if(count&&!cancelled)toast.info(count+" projet(s) antérieur(s) : copie avant Creative Universe conservée.");return Promise.all([loadProjects(),loadSettings(),recoveryStatus()]);}).then(([list,prefs,history])=>{
       if(cancelled)return;
       recoveryProjects.current=list.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
       recoverySettings.current=migrateLegacyFonts(list,prefs);
       setHasPoints(history.points.length>0);
       setBackupAvailable(list.length>0||prefs.revision>1);
       if(list.length||prefs.revision>1){
+        const saved=readTrail();
+        const dest=places(list).find(p=>p.key===saved.history[saved.index]);
+        setTrail(saved);
+        if(dest?.global)setGlobalView(dest.global);
+        const project=list.find(p=>p.id===dest?.project);
+        if(project&&dest?.section){
+          setActiveProjectId(project.id);setProjectOpen(true);setSection(dest.section);
+          const page=project.volumes.find(v=>v.id===dest.item)?.chapters[0]?.pages[0]?.id??firstPageId(project);
+          selectedPageByProjectRef.current.set(project.id,page);setSelectedPageId(page);
+          setSelectedNoteId(dest.section==="notes"?dest.item??null:project.notes[0]?.id??null);
+          setSelectedCharacterId(dest.section==="characters"?dest.item??null:project.characters[0]?.id??null);
+          setBoardId(dest.section==="boards"?dest.item??null:null);
+        }
         setProjects(list);setSettings(recoverySettings.current);setLoaded(true);setStartupOpen(false);
       }
       setInitialised(true);
@@ -217,14 +315,21 @@ export function StudioAppV3() {
   useEffect(() => {
     if (!hasUnsavedChanges && !pending && local==="Enregistré localement") return;
     if(!loaded)return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    const warn = (event: BeforeUnloadEvent) => { if(updateReady.current)return;event.preventDefault(); event.returnValue = true; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [hasUnsavedChanges,pending,local,loaded]);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => undefined);
-  }, []);
+    function hide(){
+      if(loaded&&document.hidden&&!replacing.current&&!running.current){
+        void persistWorkspace(projects,settings).catch(()=>setLocal("Échec de l’enregistrement"));
+        void saveOpenWritingDocumentSessions().catch(()=>toast.error("Position non enregistrée."));
+      }
+    }
+    document.addEventListener("visibilitychange",hide);
+    return ()=>document.removeEventListener("visibilitychange",hide);
+  }, [loaded,projects,settings]);
 
   const updateActiveProject = useCallback((mutate: (draft: StudioProject) => void) => {
     if (!activeProjectId) return;
@@ -337,7 +442,7 @@ export function StudioAppV3() {
       await replaceLocalStudio(data);
       generation.current++;
       setLocal("Enregistré localement");
-      selectedPageByProjectRef.current.clear();
+      selectedPageByProjectRef.current.clear();setTrail(initialTrail);previousKey.current="";
       setActiveProjectId(null);setProjectOpen(false);setFocusMode(false);setGlobalView("home");
       setProjects(data.projects);setSettings(data.settings);setLoaded(true);
       setStartupOpen(false);setManager(false);setBackupAvailable(true);
@@ -359,7 +464,7 @@ export function StudioAppV3() {
     await recordDownload();
   }
 
-  const importBackup = useCallback(async (file: File | undefined | null) => {
+  const importBackup = useCallback(async (file: File | undefined | null,previous?:string) => {
     if (file === undefined || replacing.current) return;
     if (loaded && activeProjectId) {
       toast.error("Pour importer, sauvegardez puis rouvrez le Studio depuis l’écran de démarrage.");
@@ -372,7 +477,7 @@ export function StudioAppV3() {
       if (!window.confirm("Remplacer tout l’espace local ? Un seul point de retour sera conservé. Conservez aussi une copie .efs externe.")) return;
       if (loaded) await persistWorkspace(projects, settings);
       if (!backup) {
-        await replaceLocalStudio(null);
+        await replaceLocalStudio(null,previous);
         setProjects(await loadProjects());
         setSettings(await loadSettings());
         setLoaded(true);
@@ -412,6 +517,7 @@ export function StudioAppV3() {
   }, [importBackup,access,initialised]);
 
   async function openProject(project: StudioProject, destination: Section = "dashboard", characterId?: string) {
+    const seq=++navToken.current;
     if (activeProjectId && activeProjectId !== project.id) {
       try {
         await Promise.all([flushOpenWritingDocuments(), saveOpenWritingDocumentSessions()]);
@@ -420,6 +526,8 @@ export function StudioAppV3() {
         return;
       }
     }
+    if(seq!==navToken.current||replacing.current)return;
+    setBoardId(null);setSearchTarget(null);
     setActiveProjectId(project.id);
     setProjectOpen(true);
     setSection(destination);
@@ -429,6 +537,7 @@ export function StudioAppV3() {
   }
 
   function showGlobal(view: GlobalView) {
+    navToken.current++;
     void saveOpenWritingDocumentSessions().catch(() => toast.error("Position non enregistrée."));
     setProjectOpen(false);
     setFocusMode(false);
@@ -437,11 +546,13 @@ export function StudioAppV3() {
 
   function selectWritingPage(pageId: string) {
     if (activeProjectId) selectedPageByProjectRef.current.set(activeProjectId, pageId);
-    setSelectedPageId(pageId);
+    setSelectedPageId(pageId);setSearchTarget(null);
   }
 
   function changeProjectSection(nextSection: Section) {
+    navToken.current++;
     if (section === "writing" && nextSection !== "writing") void saveOpenWritingDocumentSessions();
+    if(nextSection==="boards"&&section==="boards")setBoardId(null);
     setSection(nextSection);
   }
 
@@ -462,12 +573,26 @@ export function StudioAppV3() {
       id: createId("media"), projectId: activeProjectId, kind, name: file.name,
       mimeType: file.type || "application/octet-stream", createdAt: new Date().toISOString(), blob: file,
     }) satisfies StudioMedia);
-    await persistMedia(media);
-    return media.map((item) => item.id);
+    const cache=new Map<string,string>();
+    if(activeProject&&kind!=="font"){
+      for(const key of assets(activeProject)){
+        const old=await loadMedia(key);
+        if(old&&media.some(m=>m.blob.size===old.blob.size))cache.set(await hash(new Uint8Array(await old.blob.arrayBuffer())),key);
+      }
+    }
+    const ids:string[]=[],fresh:StudioMedia[]=[];
+    for(const item of media){
+      const fingerprint=await hash(new Uint8Array(await item.blob.arrayBuffer()));
+      const other=cache.get(fingerprint);
+      if(!other){fresh.push(item);cache.set(fingerprint,item.id)}
+      ids.push(other??item.id);
+    }
+    if(fresh.length)await persistMedia(fresh);
+    return [...new Set(ids)];
   }
 
-  async function removeUnshared(id:string,owner=activeProjectId){
-    if(referencedIds(projects.filter(p=>p.id!==owner),settings).has(id))return;
+  async function removeUnshared(id:string){
+    if(referencedIds(projects,settings).has(id))return;
     await deleteMedia(id);
   }
 
@@ -482,7 +607,7 @@ export function StudioAppV3() {
       });
       bannerMediaId = mediaId;
     }
-    if ((removeBanner || bannerFile) && project.bannerMediaId) await removeUnshared(project.bannerMediaId,project.id).catch(() => undefined);
+    if ((removeBanner || bannerFile) && project.bannerMediaId) await removeUnshared(project.bannerMediaId).catch(() => undefined);
     setProjects((current) => current.map((item) => item.id === project.id ? {
       ...item, cardColor, bannerMediaId, revision: item.revision + 1, updatedAt: new Date().toISOString(),
     } : item));
@@ -565,15 +690,44 @@ export function StudioAppV3() {
       <div className={`studio-shell theme-${settings.theme} flex min-h-svh w-full bg-[#0c0b0f] text-[#eeeaf2]`}>
         <StudioSidebarV3
           activeProject={projectOpen ? activeProject : null} globalView={globalView} section={section}
-          recentProjects={projects.slice(0, 4)} dirty={hasUnsavedChanges}
+          recentProjects={[...projects].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).slice(0,4)} dirty={hasUnsavedChanges}
           onGlobal={showGlobal} onOpenProject={openProject} onSectionChange={changeProjectSection}
           onCreate={() => setCreateDialogOpen(true)} onSave={() => void saveAll()}
         />
         <SidebarInset className="min-w-0 bg-transparent">
-          <StudioTopbarV3 status={(pending?"Modifications non enregistrées":local)+(hasPoints?" · secours disponible":"")} onManager={()=>setManager(true)} activeProject={projectOpen ? activeProject : null} globalView={globalView} section={section} dirty={hasUnsavedChanges} extension={settings.backupExtension} onHome={() => showGlobal("home")} onSave={() => void saveAll()} />
+          <StudioTopbarV3 onApp={()=>setAppPanel(true)} status={(pending?"Modifications non enregistrées":local)+(hasPoints?" · secours disponible":"")} onManager={()=>setManager(true)} activeProject={projectOpen ? activeProject : null} globalView={globalView} section={section} dirty={hasUnsavedChanges} extension={settings.backupExtension} onHome={() => showGlobal("home")} onSave={() => void saveAll()} />
+          {loaded&&<Navigator projects={projects} all={all} current={current} trail={trail} go={(p,i,t)=>void go(p,i,t)} focus={focusMode} close={key=>closeTab(key)}
+            toggle={key=>setTrail(t=>({...t,favorites:t.favorites.includes(key)?t.favorites.filter(k=>k!==key):[key,...t.favorites]}))}
+            action={key=>{if(key==="create")setCreateDialogOpen(true);else if(key==="save")setManager(true);else if(key==="app")setAppPanel(true);else setSettingsDialogOpen(true);}}/>}
           {!loaded ? <LoadingView /> : <>
-            {activeProject && <ProjectWorkspace
+            {activeProject && <StudioLinks.Provider value={{p:activeProject,projects,update:updateActiveProject,upload:files=>uploadMedia(files,"board-image"),
+              transfer:(id,target)=>{
+                const source=activeProject.characters.find(c=>c.id===id);if(!source)return;
+                const newId=createId("character");
+                setProjects(old=>old.map(project=>{
+                  if(project.id!==target)return project;
+                  const d=structuredClone(project);
+                  d.characters.push({...structuredClone(source),id:newId,relations:[]});
+                  universe(d).cards[newId]=structuredClone(activeProject.universe?.cards[id]??{});
+                  d.revision++;d.updatedAt=new Date().toISOString();return d
+                }));toast.success("Copie créée avec ses images, sans les liens propres au projet d’origine.")
+              },
+              open:item=>{
+                if(!item.section)return;
+                const dest=all.find(v=>v.project===activeProject.id&&v.section===item.section&&v.item===(item.item??item.id));
+                if(dest)void go(dest);
+                else {setSection(item.section);if(item.section==="characters")setSelectedCharacterId(item.id);if(item.section==="notes")setSelectedNoteId(item.id)}
+                if(item.type==="Événement"){
+                  const event=activeProject.boards.find(b=>b.id===item.item)?.timeline?.events.find(e=>e.id===item.id);
+                  setTimeout(()=>window.dispatchEvent(new CustomEvent("cu-event",{detail:{id:item.id,board:item.item,date:event?.start}})),120)
+                }
+                if(item.type==="Chapitre"){
+                  const chapter=activeProject.volumes.find(v=>v.id===item.item)?.chapters.find(c=>c.id===item.id);
+                  if(chapter?.pages[0])selectWritingPage(chapter.pages[0].id)
+                }
+              }}}><ProjectWorkspace
               key={activeProject.id}
+              boardId={boardId} onBoard={setBoardId} searchTarget={searchTarget}
               project={activeProject} section={section} selectedPageId={selectedPageId}
               selectedCharacterId={selectedCharacterId} selectedNoteId={selectedNoteId}
               onSelectPage={selectWritingPage} onSelectCharacter={setSelectedCharacterId}
@@ -585,7 +739,7 @@ export function StudioAppV3() {
               onToggleFocus={() => setFocusMode((current) => !current)}
               onOpenSettings={() => setSettingsDialogOpen(true)}
               visible={projectOpen}
-            />}
+            /></StudioLinks.Provider>}
             {!projectOpen && (globalView === "library" ? (
             <GlobalLibrary projects={projects} onOpenCharacter={openGlobalCharacter} />
           ) : globalView === "media" ? (
@@ -595,7 +749,7 @@ export function StudioAppV3() {
           ) : globalView === "legal" ? (
             <LegalInformation />
           ) : (
-            <HomeView projects={projects} onCreate={() => setCreateDialogOpen(true)} onImport={() => importInputRef.current?.click()} onOpen={openProject} onDelete={setDeleteTarget} onLibrary={() => showGlobal("library")} onCustomize={customizeProjectCard} />
+            <HomeView onWrite={p=>void openProject(p,"writing")} projects={projects} onCreate={() => setCreateDialogOpen(true)} onImport={() => setManager(true)} onOpen={openProject} onDelete={setDeleteTarget} onLibrary={() => showGlobal("library")} onCustomize={customizeProjectCard} />
           ))}
           </>}
         </SidebarInset>
@@ -603,6 +757,17 @@ export function StudioAppV3() {
 
       <input ref={importInputRef} className="hidden" type="file" accept=".efs,.zip,.efstudio.zip,application/zip,application/vnd.enfer-fatal-studio" onChange={(event) => void importBackup(event.target.files?.[0])} />
 
+      <AppPanel open={appPanel} show={setAppPanel} secure={async()=>{
+        if(!loaded||running.current||replacing.current)throw Error("Ouvrez votre espace et attendez la fin de la sauvegarde.");
+        running.current=true;
+        try{
+          await saveOpenWritingDocumentSessions();
+          const data=await snapshot();
+          await persistWorkspace(data.projects,data.settings);
+          await checkpoint(data,"Avant mise à jour");
+          updateReady.current=true;window.setTimeout(()=>{updateReady.current=false;},6500);
+        }finally{running.current=false;}
+      }}/>
       <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
         <DialogContent className="h-[min(92svh,900px)] max-w-[min(96vw,1200px)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden border-white/10 bg-[#17151d] p-0 text-[#eeeaf2] sm:max-w-6xl">
           <DialogHeader className="sr-only"><DialogTitle>Paramètres du Studio</DialogTitle><DialogDescription>Modifier les préférences sans quitter l’espace d’écriture.</DialogDescription></DialogHeader>
@@ -616,15 +781,21 @@ export function StudioAppV3() {
         </DialogContent>
       </Dialog>
 
-      {manager&&<RecoveryPanel loaded={loaded} projects={projects} onClose={()=>{setManager(false);void recoveryStatus().then(s=>setHasPoints(s.points.length>0));}} onPoint={()=>makePoint(false)} onReplace={replace} onLeave={leave} onExport={exportOne}/>}
-      <Dialog open={startupOpen&&!manager}>
+      {manager&&<RecoveryPanel prepareShare={async()=>{
+        const data=await snapshot();
+        const file=await createStudioBackup(data.projects,data.settings,"efs");
+        return new File([file.blob],file.filename,{type:"application/octet-stream"});
+      }} loaded={loaded} projects={projects} onClose={()=>{setManager(false);void recoveryStatus().then(s=>setHasPoints(s.points.length>0));}} onPoint={()=>makePoint(false)} onReplace={replace} onLeave={leave} onExport={exportOne}/>}
+      <Dialog open={startupOpen&&!manager&&!appPanel}>
         <DialogContent className="border-white/10 bg-[#17151d] text-[#eeeaf2]" onPointerDownOutside={(event) => event.preventDefault()} onEscapeKeyDown={(event) => event.preventDefault()}>
           <DialogHeader><div className="mb-2 grid size-12 place-items-center rounded-2xl bg-[#ef4f5f]/12 text-[#ef6977]"><FileArchive className="size-6" /></div><DialogTitle>Ouvrir Enfer Fatal Studio</DialogTitle><DialogDescription className="text-[#9c96a5]">Choisissez les données à charger pour cette session.</DialogDescription></DialogHeader>
           <div className="grid gap-3 py-2">
             <Button className="h-auto justify-start gap-4 bg-[#ef4f5f] p-4 text-left text-white hover:bg-[#ff6675]" onClick={() => importInputRef.current?.click()}><Import className="size-5" /><span><span className="block font-semibold">Charger une sauvegarde du PC</span><span className="mt-1 block text-xs font-normal text-white/75">Fichier .efs, .zip ou ancienne archive .efstudio.zip</span></span></Button>
             <Button variant="outline" className="h-auto justify-start gap-4 border-white/10 bg-white/3 p-4 text-left" disabled={!backupAvailable} onClick={restoreRecovery}><HardDrive className="size-5" /><span><span className="block font-semibold">Charger la sauvegarde de secours</span><span className="mt-1 block text-xs font-normal text-[#8f8996]">{backupAvailable ? "Récupérer la dernière copie locale automatique" : "Aucune copie locale disponible"}</span></span></Button>
+            <Button variant="outline" onClick={()=>setAppPanel(true)}>Installation et accès hors ligne</Button>
             <Button variant="outline" onClick={()=>setManager(true)}>Gérer les sauvegardes</Button>
             <Button variant="outline" onClick={() => void importBackup(null)}>Annuler le dernier remplacement local</Button>
+            <Button variant="outline" onClick={()=>void importBackup(null,"before-creative")}>Restaurer la copie avant Creative Universe</Button>
             <Button variant="ghost" className="h-auto justify-start gap-4 p-4 text-left" onClick={startEmpty}><Plus className="size-5" /><span><span className="block font-semibold">Ne charger aucune donnée</span><span className="mt-1 block text-xs font-normal text-[#77717f]">Commencer cette session avec un espace vide</span></span></Button>
           </div>
           <button type="button" className="mx-auto text-xs text-[#8f8996] underline decoration-white/15 underline-offset-4 hover:text-white" onClick={() => setStartupLegalOpen(true)}>
@@ -667,17 +838,17 @@ function StudioSidebarV3({
 }) {
   const globalItems = [
     { id: "home" as const, label: "Accueil", icon: Home },
-    { id: "library" as const, label: "Personnages", icon: Library },
+    { id: "library" as const, label: "Bibliothèque", icon: Library },
     { id: "media" as const, label: "Visionneuse", icon: Images },
     { id: "settings" as const, label: "Paramètres", icon: Settings },
   ];
-  return <Sidebar collapsible="icon" className="border-r border-white/7 bg-[#111015]"><SidebarHeader className="px-3 py-4"><button className="flex items-center gap-3 rounded-xl p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#ef4f5f]" onClick={() => onGlobal("home")}><img src="./icon-192.png" alt=""className="size-9 shrink-0 rounded-xl object-cover"/><span className="min-w-0 group-data-[collapsible=icon]:hidden"><span className="block truncate text-sm font-bold">Enfer Fatal Studio</span><span className="block text-[11px] text-[#77717f]">Studio local · 0.4.0</span></span></button></SidebarHeader><SidebarSeparator className="bg-white/7" /><SidebarContent><SidebarGroup><SidebarMenu>{globalItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={!activeProject && globalView === item.id} onClick={() => onGlobal(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}<SidebarMenuItem><SidebarMenuButton tooltip="Nouveau projet" onClick={onCreate}><Plus /><span>Nouveau projet</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroup>{activeProject ? <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">{activeProject.name}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{sectionItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={section === item.id} onClick={() => onSectionChange(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}</SidebarMenu></SidebarGroupContent></SidebarGroup> : <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">Récents</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{recentProjects.map((project) => <SidebarMenuItem key={project.id}><SidebarMenuButton tooltip={project.name} onClick={() => onOpenProject(project)}><FileText /><span>{project.name}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>}</SidebarContent><SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton tooltip="Informations légales" isActive={!activeProject && globalView === "legal"} onClick={() => onGlobal("legal")}><Scale /><span>Informations légales</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu><button className={`flex items-center gap-2 rounded-lg p-2 text-xs group-data-[collapsible=icon]:justify-center ${dirty ? "bg-[#e6b35f]/8 text-[#e6b35f]" : "bg-[#58c68a]/8 text-[#7fc99c]"}`} onClick={onSave}><Save className="size-4" /><span className="group-data-[collapsible=icon]:hidden">{dirty ? "Sauvegarder les projets" : "Exporter les projets"}</span></button></SidebarFooter><SidebarRail /></Sidebar>;
+  return <Sidebar collapsible="icon" className="border-r border-white/7 bg-[#111015]"><SidebarHeader className="px-3 py-4"><button className="flex items-center gap-3 rounded-xl p-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#ef4f5f]" onClick={() => onGlobal("home")}><img src="./icon-192.png" alt=""className="size-9 shrink-0 rounded-xl object-cover"/><span className="min-w-0 group-data-[collapsible=icon]:hidden"><span className="block truncate text-sm font-bold">Enfer Fatal Studio</span><span className="block text-[11px] text-[#77717f]">Studio local · 0.6.1</span></span></button></SidebarHeader><SidebarSeparator className="bg-white/7" /><SidebarContent><SidebarGroup><SidebarGroupLabel>Studio</SidebarGroupLabel><SidebarMenu>{globalItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={!activeProject && globalView === item.id} onClick={() => onGlobal(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}<SidebarMenuItem><SidebarMenuButton tooltip="Nouveau projet" onClick={onCreate}><Plus /><span>Nouveau projet</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarGroup>{activeProject ? <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">{activeProject.name}</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{sectionItems.map((item) => { const Icon = item.icon; return <SidebarMenuItem key={item.id}><SidebarMenuButton tooltip={item.label} isActive={section === item.id} onClick={() => onSectionChange(item.id)}><Icon /><span>{item.label}</span></SidebarMenuButton></SidebarMenuItem>; })}</SidebarMenu></SidebarGroupContent></SidebarGroup> : <SidebarGroup><SidebarGroupLabel className="uppercase tracking-[.12em]">Récents</SidebarGroupLabel><SidebarGroupContent><SidebarMenu>{recentProjects.map((project) => <SidebarMenuItem key={project.id}><SidebarMenuButton tooltip={project.name} onClick={() => onOpenProject(project)}><FileText /><span>{project.name}</span></SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu></SidebarGroupContent></SidebarGroup>}</SidebarContent><SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton tooltip="Informations légales" isActive={!activeProject && globalView === "legal"} onClick={() => onGlobal("legal")}><Scale /><span>Informations légales</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu><button className={`flex items-center gap-2 rounded-lg p-2 text-xs group-data-[collapsible=icon]:justify-center ${dirty ? "bg-[#e6b35f]/8 text-[#e6b35f]" : "bg-[#58c68a]/8 text-[#7fc99c]"}`} onClick={onSave}><Save className="size-4" /><span className="group-data-[collapsible=icon]:hidden">{dirty ? "Sauvegarder les projets" : "Exporter les projets"}</span></button></SidebarFooter><SidebarRail /></Sidebar>;
 }
 
-function StudioTopbarV3({ status,onManager,activeProject, globalView, section, dirty, extension, onHome, onSave }: { status:string; onManager:()=>void; activeProject: StudioProject | null; globalView: GlobalView; section: Section; dirty: boolean; extension: "efs" | "zip"; onHome: () => void; onSave: () => void }) {
+function StudioTopbarV3({ onApp,status,onManager,activeProject, globalView, section, dirty, extension, onHome, onSave }: { onApp:()=>void;status:string; onManager:()=>void; activeProject: StudioProject | null; globalView: GlobalView; section: Section; dirty: boolean; extension: "efs" | "zip"; onHome: () => void; onSave: () => void }) {
   const sectionName = sectionItems.find((item) => item.id === section)?.label;
   const globalLabel = { home: "Accueil", library: "Personnages", media: "Visionneuse", settings: "Paramètres", legal: "Informations légales" }[globalView];
-  return <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-white/7 bg-[#0c0b0f]/92 px-4 backdrop-blur-xl sm:px-6"><SidebarTrigger className="text-[#aaa4b4]" /><div className="flex min-w-0 items-center gap-2 text-sm"><button className="text-[#77717f] hover:text-white" onClick={onHome}>Studio</button><ChevronRight className="size-4 text-[#4e4953]" />{activeProject ? <><span className="max-w-40 truncate font-medium text-[#dcd7e3]">{activeProject.name}</span><ChevronRight className="hidden size-4 text-[#4e4953] sm:block" /><span className="hidden text-[#77717f] sm:block">{sectionName}</span></> : <span className="text-[#dcd7e3]">{globalLabel}</span>}</div><div className="ml-auto flex items-center gap-3"><span className={`hidden items-center gap-2 text-xs sm:flex ${dirty ? "text-[#e6b35f]" : "text-[#7fc99c]"}`}><span className={`size-1.5 rounded-full ${dirty ? "bg-[#e6b35f]" : "bg-[#58c68a]"}`} />{status}</span><Button size="sm" variant="ghost" aria-label="Gérer les sauvegardes" onClick={onManager}><HardDrive/><span className="hidden lg:inline">Sauvegardes</span></Button><Button size="sm" className="bg-[#ef4f5f] text-white hover:bg-[#ff6675]" onClick={onSave}><Save /><span className="hidden sm:inline">Sauvegarder .{extension}</span></Button></div></header>;
+  return <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-3 border-b border-white/7 bg-[#0c0b0f]/92 px-4 backdrop-blur-xl sm:px-6"><SidebarTrigger className="text-[#aaa4b4]" /><div className="flex min-w-0 items-center gap-2 text-sm"><button className="text-[#77717f] hover:text-white" onClick={onHome}>Studio</button><ChevronRight className="size-4 text-[#4e4953]" />{activeProject ? <><span className="max-w-40 truncate font-medium text-[#dcd7e3]">{activeProject.name}</span><ChevronRight className="hidden size-4 text-[#4e4953] sm:block" /><span className="hidden text-[#77717f] sm:block">{sectionName}</span></> : <span className="text-[#dcd7e3]">{globalLabel}</span>}</div><div className="ml-auto flex items-center gap-3"><span className={`hidden items-center gap-2 text-xs sm:flex ${dirty ? "text-[#e6b35f]" : "text-[#7fc99c]"}`}><span className={`size-1.5 rounded-full ${dirty ? "bg-[#e6b35f]" : "bg-[#58c68a]"}`} />{status}</span><Button size="sm" variant="ghost" onClick={onApp} aria-label="Application et mises à jour">PWA</Button><Button size="sm" variant="ghost" aria-label="Gérer les sauvegardes" onClick={onManager}><HardDrive/><span className="hidden lg:inline">Sauvegardes</span></Button><Button size="sm" className="bg-[#ef4f5f] text-white hover:bg-[#ff6675]" onClick={onSave}><Save /><span className="hidden sm:inline">Sauvegarder .{extension}</span></Button></div></header>;
 }
 
 function migrateLegacyFonts(projects: StudioProject[], settings: StudioSettings) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PhoneFormat, phoneMedia } from "./mobile-writing";
 import { Check, CheckCircle2, LoaderCircle, MessageSquarePlus, Pencil, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { SuperDocEditor, type SuperDocConfig, type SuperDocRef } from "@superdoc/react";
 import type { CommentInfo, SelectionCapture, SelectionTarget } from "superdoc/ui";
@@ -372,12 +373,12 @@ export function SuperDocWritingEditor({
         const instance = editorRef.current?.getInstance();
         const shell = shellRef.current;
         if (!instance || !shell) return;
-        instance.setZoom(state.zoom);
+        if (!matchMedia(phoneMedia).matches) instance.setZoom(state.zoom);
         const scrollContainer = findEditorScrollContainer(shell, scrollContainerRef.current);
         scrollContainerRef.current = scrollContainer;
         if (scrollContainer) {
           scrollContainer.scrollTop = state.scrollTop;
-          scrollContainer.scrollLeft = state.scrollLeft;
+          scrollContainer.scrollLeft = matchMedia(phoneMedia).matches ? 0 : state.scrollLeft;
         }
         if (isSelectionTarget(state.selection)) {
           try {
@@ -400,6 +401,12 @@ export function SuperDocWritingEditor({
   useEffect(() => {
     if (!ready) return;
     return registerActiveWritingDocument(volume.id, {
+      bookmark:()=>editorRef.current?.getInstance()?.ui.selection.current()?.selectionTarget??lastSelectionTargetRef.current,
+      restoreBookmark:target=>{
+        const instance=editorRef.current?.getInstance();
+        if(!instance||!isSelectionTarget(target))return false;
+        try{instance.focus();instance.ui.selection.apply(target);return true;}catch{return false;}
+      },
       flush: capture,
       metadata: () => {
         const { text, html, pageCount, outline, engine } = lastMetadataRef.current;
@@ -548,11 +555,12 @@ export function SuperDocWritingEditor({
       if (active instanceof HTMLElement && shell.contains(active)) active.blur();
     };
     const keepMobileMarginsPassive = (event: Event) => {
-      if (shell.getBoundingClientRect().width > 767) return;
+      if (!matchMedia(phoneMedia).matches) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
       const editorSurface = shell.querySelector(".superdoc-editor-container");
-      if (!editorSurface?.contains(target) || target.closest(".superdoc-page")) return;
+      if (target.closest(".superdoc-page")) { lastMarginPress=0; return; }
+      if (!editorSurface?.contains(target)) return;
       if (target.closest("button, input, textarea, select, [role='button'], .efs-comments-layer")) return;
       lastMarginPress = Date.now();
       if (event.type === "click") event.preventDefault();
@@ -585,13 +593,14 @@ export function SuperDocWritingEditor({
       const width = Math.round(shell.getBoundingClientRect().width);
       if (width <= 0 || width === lastWidth) return;
       lastWidth = width;
-      const mobile = width <= 767;
+      const mobile = matchMedia(phoneMedia).matches;
       if (mobile) {
         const metrics = superdocInstance.getViewportMetrics();
         const documentWidth = metrics?.documentWidth || PAGE_FORMATS[volume.pageFormat].width;
-        const availableWidth = Math.max(240, Math.min(width, metrics?.availableWidth || width) - 16);
-        const zoom = Math.max(25, Math.min(90, Math.floor((availableWidth / documentWidth) * 100)));
-        if (Math.abs(superdocInstance.getZoom() - zoom) > 1) superdocInstance.setZoom(zoom);
+        const availableWidth = Math.max(240, width - 16);
+        const zoom = Math.max(25, Math.min(110, Math.floor((availableWidth / documentWidth) * 100)));
+        shell.style.setProperty("--mw-inset",Math.max(0,(width-documentWidth*zoom/100)/2)+"px");
+        if (superdocInstance.getZoom() !== zoom) superdocInstance.setZoom(zoom);
       } else if (wasMobile === true) {
         superdocInstance.setZoom(90);
       }
@@ -646,7 +655,7 @@ export function SuperDocWritingEditor({
     });
     const shell = shellRef.current;
     const interceptPageBreak = (event: KeyboardEvent) => {
-      if (event.isComposing || event.repeat || replayingNativePageBreakRef.current) return;
+      if (event.isComposing || event.keyCode===229 || event.repeat || replayingNativePageBreakRef.current) return;
       const matchesConfiguredShortcut = matchesShortcut(event, pageBreakShortcutRef.current);
       const matchesNativeShortcut = matchesShortcut(event, "Ctrl+Enter") || matchesShortcut(event, "Meta+Enter");
       if (!matchesConfiguredShortcut && !matchesNativeShortcut) return;
@@ -750,7 +759,7 @@ export function SuperDocWritingEditor({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || event.repeat) return;
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode===229 || event.repeat) return;
     const binding = settings.characterShortcuts.find((item) => item.shortcut && matchesShortcut(event, item.shortcut));
     if (pendingDoublePress.current && pendingDoublePress.current.shortcut !== binding?.shortcut) flushPendingDoublePress();
     if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) armBodyStyleResetAfterEnter();
@@ -824,6 +833,16 @@ export function SuperDocWritingEditor({
             : saved ? <span className="flex items-center gap-1.5 text-[#28754b]"><Check className="size-3" /> Enregistré localement</span>
               : <span>DOCX local</span>}
       </div>
+      <PhoneFormat copy={async()=>{
+        const selection=superdocInstance?.ui.selection.capture();
+        if(!selection||selection.empty||selection.status!=="ready"||!selection.quotedText){
+          toast.info("Sélectionnez le texte à copier.");return;
+        }
+        try{
+          await navigator.clipboard.writeText(selection.quotedText);
+          toast.success("Texte copié");
+        }catch{toast.error("Accès au presse-papiers refusé.")}
+      }} active={active&&!drawingTool.enabled&&ready} execute={id=>{void superdocInstance?.ui.commands.executeAsync(id)}}/>
       <SuperDocEditor
         ref={editorRef}
         document={documentBlob}

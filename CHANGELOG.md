@@ -1,3 +1,32 @@
+# 0.6.1 — Mobile Experience Fix · 26 décembre 2026
+
+Candidate mobile basée sur 0.6.0. Aucun fichier à supprimer. Ni migration, ni changement du format EFS, des dépendances ou du moteur DOCX.
+
+- En-tête tactile projet / volume, panneau des outils du manuscrit, navigation inférieure et barre de mise en forme rapide.
+- Prise en compte du clavier via VisualViewport, recentrage de la page, suivi vertical du curseur, loupe de ligne facultative. Pas de mode continu éditable.
+- Ajustements des menus, contrôle des marges tactiles, garde IME et rotation du téléphone. Cache PWA reconstruit par contenu.
+- Tests et limites : [rapport mobile](docs/Mobile-Experience-0.6.1.md). Essais sur téléphone physique encore nécessaires.
+
+# 0.6.0 — Creative Universe · 17 décembre 2026
+
+Version candidate basée sur 0.5.0. Pas de suppression. Aucune dépendance ajoutée ou retirée. Lire docs/Creative-Universe-0.6.0.md avant import.
+
+- Atelier SVG partagé : dix modes, transformations, liens, modèles, dossiers, export, tactile.
+- Temps : pistes, périodes, calendrier, ordre du récit, alertes facultatives.
+- Fiches et notes : états, classement, modèles, relations inverses, images réutilisées, objectifs chiffrés.
+- Données : projet 14, EFS 15, copie avant migration locale, rejet des connexions illisibles.
+- Validation : tests/universe.test.mjs et tests/creative.py. Pas de changement du moteur DOCX.
+
+# 0.5.0 — Studio Experience • 16 décembre 2026
+
+À partir de Core 0.4.0, sans suppression ni conversion EFS. SuperDoc maintenu.
+
+- Accueil et accès direct à l’écriture, sélecteur, onglets universels, historique, favoris locaux, palette Ctrl+K et recherche dans les volumes.
+- Signets, comparaison avec une référence texte, Focus allégé, adaptation tactile et au clavier, plan redimensionnable.
+- Installation, cache des ressources vérifié, mises à jour différables et point local avant activation depuis le Studio.
+- Partage EFS via le système si compatible, stockage persistant sur demande, enregistrement opportuniste, miniatures différées.
+- Nouvelle dépendance directe de compilation : sharp. Voir docs/Studio-Experience-0.5.0.md pour les limites et vérifications.
+
 # 0.4.0 — Core Renaissance • 16 décembre 2026
 
 Version complète cumulative à partir de la 0.2.0. Contrôle séparé 0.3.0 ci-dessous. Pas de suppression dans cette MAJ. Dépendances d’exécution et de développement du Studio inchangées ; prototypes séparés non livrés dans le site. Même configuration GitHub Pages et mêmes conditions de diffusion à vérifier.

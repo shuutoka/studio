@@ -1,3 +1,4 @@
+import {validateWorld,kinds,type World,type Shape,type Route,type Timeline,type Target,type Kind} from "./universe";
 export type ProjectStatus = "idea" | "draft" | "revision" | "done";
 export type PageStatus = "draft" | "review" | "done";
 export type ProjectType = "manga" | "novel" | "script" | "free";
@@ -32,7 +33,7 @@ export type WritingDrawingStroke = {
   size: number;
   points: WritingDrawingPoint[];
 };
-export type BoardType = "tree" | "relationship";
+export type BoardType = Kind;
 export type BoardTheme = "dark" | "light";
 export type BoardNodeKind = "text" | "image" | "character" | "group";
 export type BoardAnchor = "left" | "right" | "top" | "bottom" | "top-left" | "top-right" | "bottom-left" | "bottom-right";
@@ -161,7 +162,7 @@ export type StudioCharacter = {
 };
 
 export type StudioNote = { id: string; title: string; content: string };
-export type StudioGoal = { id: string; title: string; description: string; status: GoalStatus };
+export type StudioGoal = { target?:Target; id: string; title: string; description: string; status: GoalStatus };
 
 export type StudioBoardFolder = {
   id: string;
@@ -169,7 +170,7 @@ export type StudioBoardFolder = {
   order: number;
 };
 
-export type StudioBoardNode = {
+export type StudioBoardNode = Shape & {
   id: string;
   kind: BoardNodeKind;
   x: number;
@@ -184,7 +185,7 @@ export type StudioBoardNode = {
   characterIds: string[];
 };
 
-export type StudioBoardEdge = {
+export type StudioBoardEdge = Route & {
   id: string;
   sourceId: string;
   targetId: string;
@@ -195,6 +196,7 @@ export type StudioBoardEdge = {
 };
 
 export type StudioBoardSnapshot = {
+  timeline?:Timeline; hidden?:string[];
   name: string;
   description: string;
   theme: BoardTheme;
@@ -285,7 +287,8 @@ export type StudioSettings = {
 };
 
 export type StudioProject = {
-  schemaVersion: 13;
+  universe?:World;
+  schemaVersion: 14;
   id: string;
   name: string;
   description: string;
@@ -676,7 +679,7 @@ export function getProjectStats(project: StudioProject): ProjectStats {
 export function createBlankProject(name: string, projectType: ProjectType = "manga"): StudioProject {
   const now = new Date().toISOString();
   return {
-    schemaVersion: 13, id: createId("project"), name: name.trim() || "Projet sans titre",
+    schemaVersion: 14, id: createId("project"), name: name.trim() || "Projet sans titre",
     description: "", cardColor: "#4d1824", bannerMediaId: null, status: "idea", projectType,
     defaultPageFormat: projectType === "novel" ? "novel" : projectType === "free" ? "free" : "a4",
     targetPages: 0, footerType: "none", footerText: "",
@@ -745,12 +748,13 @@ function normalizeBoardNode(value: Partial<StudioBoardNode>, index: number): Stu
       ? { width: 220, height: 150 }
       : { width: 240, height: 170 };
   return {
+    ...value,
     id: typeof value.id === "string" && value.id ? value.id : createId("board-node"),
     kind,
-    x: Number.isFinite(value.x) ? Math.max(0, Number(value.x)) : 120 + (index % 4) * 280,
-    y: Number.isFinite(value.y) ? Math.max(0, Number(value.y)) : 120 + Math.floor(index / 4) * 220,
-    width: Number.isFinite(value.width) ? Math.max(160, Number(value.width)) : defaultSize.width,
-    height: Number.isFinite(value.height) ? Math.max(110, Number(value.height)) : defaultSize.height,
+    x: Number.isFinite(value.x) ? Number(value.x) : 120 + (index % 4) * 280,
+    y: Number.isFinite(value.y) ? Number(value.y) : 120 + Math.floor(index / 4) * 220,
+    width: Number.isFinite(value.width) ? Math.max(1, Number(value.width)) : defaultSize.width,
+    height: Number.isFinite(value.height) ? Math.max(1, Number(value.height)) : defaultSize.height,
     title: typeof value.title === "string" ? value.title : kind === "character" ? "Personnage" : "Nouvelle boîte",
     text: typeof value.text === "string" ? value.text : "",
     color: normalizeColor(value.color, "#26222d"),
@@ -765,7 +769,10 @@ function normalizeBoardNode(value: Partial<StudioBoardNode>, index: number): Stu
 function normalizeBoardSnapshot(value: Partial<StudioBoardSnapshot>): StudioBoardSnapshot {
   const nodes = Array.isArray(value.nodes) ? value.nodes.map(normalizeBoardNode) : [];
   const nodeIds = new Set(nodes.map((node) => node.id));
+  if(nodeIds.size!==nodes.length || value.edges?.some(e=>!e||!nodeIds.has(e.sourceId)||!nodeIds.has(e.targetId)||e.sourceId===e.targetId))
+    throw Error("Tableau "+value.name+" : identifiant dupliqué ou connexion invalide. Conversion annulée, gardez l’original.");
   return {
+    timeline:value.timeline, hidden:value.hidden,
     name: typeof value.name === "string" && value.name.trim() ? value.name.trim() : "Tableau sans titre",
     description: typeof value.description === "string" ? value.description : "",
     theme: value.theme === "light" ? "light" : "dark",
@@ -778,6 +785,7 @@ function normalizeBoardSnapshot(value: Partial<StudioBoardSnapshot>): StudioBoar
       if (typeof edge.sourceId !== "string" || typeof edge.targetId !== "string") return [];
       if (!nodeIds.has(edge.sourceId) || !nodeIds.has(edge.targetId) || edge.sourceId === edge.targetId) return [];
       return [{
+        ...edge,
         id: typeof edge.id === "string" && edge.id ? edge.id : createId("board-edge"),
         sourceId: edge.sourceId,
         targetId: edge.targetId,
@@ -791,13 +799,15 @@ function normalizeBoardSnapshot(value: Partial<StudioBoardSnapshot>): StudioBoar
 }
 
 function normalizeBoard(value: Partial<StudioBoard>, index: number): StudioBoard {
+  if(value.type&&!Object.hasOwn(kinds,value.type))throw Error("Tableau non reconnu : "+value.type);
+  if(value.history?.some(e=>!e||typeof e.label!=="string"))throw Error("Historique invalide : "+value.name);
   const snapshot = normalizeBoardSnapshot(value);
   return {
     ...snapshot,
     id: typeof value.id === "string" && value.id ? value.id : createId("board"),
-    type: value.type === "relationship" ? "relationship" : "tree",
+    type: value.type && Object.hasOwn(kinds,value.type) ? value.type : "tree",
     order: Number.isFinite(value.order) ? Number(value.order) : index,
-    history: Array.isArray(value.history) ? value.history.slice(-40).flatMap((entry) => {
+    history: Array.isArray(value.history) ? value.history.flatMap((entry) => {
       if (!entry || typeof entry !== "object" || typeof entry.label !== "string") return [];
       return [{
         id: typeof entry.id === "string" && entry.id ? entry.id : createId("board-history"),
@@ -812,7 +822,8 @@ function normalizeBoard(value: Partial<StudioBoard>, index: number): StudioBoard
 export function normalizeProject(value: unknown): StudioProject {
   if (!value || typeof value !== "object") throw new Error("Le projet est invalide.");
   const input = value as Partial<StudioProject>;
-  if (Number(input.schemaVersion) > 13) throw new Error("Version de projet incompatible.");
+  validateWorld(input);
+  if (Number(input.schemaVersion) > 14) throw new Error("Version de projet incompatible.");
   if (typeof input.id !== "string" || typeof input.name !== "string") {
     throw new Error("Le fichier ne contient pas un projet Enfer Fatal Studio valide.");
   }
@@ -822,7 +833,7 @@ export function normalizeProject(value: unknown): StudioProject {
     .flatMap((chapter) => chapter.pages ?? [])
     .find((page) => page.footerType && page.footerType !== "none");
   return {
-    schemaVersion: 13,
+    schemaVersion: 14, universe:input.universe,
     id: input.id,
     name: input.name,
     description: typeof input.description === "string" ? input.description : "",
@@ -882,6 +893,7 @@ export function normalizeProject(value: unknown): StudioProject {
       content: typeof note.content === "string" ? note.content : "",
     })) : [],
     goals: Array.isArray(input.goals) ? input.goals.map((goal) => ({
+      target:goal.target,
       id: typeof goal.id === "string" ? goal.id : createId("goal"),
       title: typeof goal.title === "string" ? goal.title : "Objectif",
       description: typeof goal.description === "string" ? goal.description : "",
