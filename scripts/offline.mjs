@@ -5,8 +5,8 @@ import {join} from "node:path";
 
 const root="dist/client";
 const pkg=JSON.parse(await readFile("package.json","utf8"));
-const release={version:pkg.version,name:"Mobile Experience Fix",published:"2026-12-26",schema:15,
-  changes:["Navigation tactile compacte","Feuille centrée et loupe de rédaction","Suivi du clavier virtuel"]};
+const release={version:pkg.version,name:"Mobile Input Fix",published:"2026-12-26",schema:15,
+  changes:["Correction de la saisie des mots sur clavier mobile","Aperçu de la composition en cours"]};
 // Build asset: center the original app icon inside the adaptive safe area.
 await sharp("public/icon-512.png").resize(288,288).flatten({background:"#311b24"})
   .extend({top:112,bottom:112,left:112,right:112,background:"#311b24"}).png().toFile(join(root,"maskable-512.png"));

@@ -1,4 +1,4 @@
-.mw-copy,.mw-head,.mw-format,.mw-lens,.mw-close{display:none}
+.mw-composition,.mw-copy,.mw-head,.mw-format,.mw-lens,.mw-close{display:none}
 @media (max-width:768px),(max-width:1024px) and (pointer:coarse){
  .studio-shell{zoom:1!important;max-width:100vw}
  .studio-shell:has([data-writing=true]){padding-bottom:0}
@@ -44,6 +44,8 @@
  .writing-workspace[data-panel=document]>header :is(.xp-tools,.writing-document-controls,div:first-child>div.ml-auto){flex-wrap:wrap;height:auto;gap:6px;justify-content:flex-start;padding:6px 12px}
  .writing-workspace[data-panel=document]>header :is(button,select){min-height:42px;min-width:40px}
  .writing-workspace .xp-tools select{max-width:49vw}
+ .mw-composition:not(:empty){display:block;order:5;flex:none;white-space:pre;overflow:hidden;text-overflow:ellipsis;padding:6px 14px;font:18px/1.35 system-ui;color:var(--xp-ink);background:var(--xp-bg);border-left:3px solid var(--xp-accent);text-decoration:underline dotted;text-underline-offset:4px}
+ .mw-composition:not(:empty)+.mw-lens:not([hidden]):not(:empty){display:none}
  .mw-lens:not([hidden]):not(:empty){display:block;order:5;flex:none;white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:auto;max-height:min(104px,calc(var(--xp-height,100dvh)*.28));padding:6px 14px;border-left:3px solid var(--xp-accent);font:18px/1.35 system-ui;color:var(--xp-ink);background:var(--xp-bg);user-select:none}
  .superdoc-writing-shell:has(.mw-format[data-more=false]) .superdoc-toolbar-container{display:none!important}
  .superdoc-writing-shell .superdoc-wrapper{min-height:0!important;flex:1 1 0%!important}

@@ -1,3 +1,11 @@
+# 0.6.2 — Mobile Input Fix · 26 décembre 2026
+
+Correctif ciblé pour 0.6.1. Aucun fichier à supprimer, aucune migration, dépendances inchangées.
+
+- Reproduction en Chromium tactile avec émulation de composition IME : « Bonjour été test » donnait «  été  ». Le gestionnaire compositionend de docx-engine 0.22.0 rejette les validations composées de lettres ASCII avec certains séparateurs, tandis que les accents suivent le chemin ordinaire.
+- En session mobile active, le Studio affiche la préédition séparément et transmet les validations ignorées à la voie insertText du moteur. Il ne réinsère pas les résultats accentués ni les compositions annulées. Pas de modification directe du DOCX. La barre de préédition n'est pas enregistrée : valider le mot avant de quitter.
+- Revoir impérativement ce contournement lors d’une mise à niveau du moteur. Exécuter tests/android-ime.py après compilation avec Playwright et CHROMIUM défini. Tester sur une copie avec le clavier réel (Gboard ou Samsung, suggestions activées et désactivées) avant déploiement général. La simulation ne valide pas les séquences propres à chaque clavier.
+
 # 0.6.1 — Mobile Experience Fix · 26 décembre 2026
 
 Candidate mobile basée sur 0.6.0. Aucun fichier à supprimer. Ni migration, ni changement du format EFS, des dépendances ou du moteur DOCX.

@@ -12,6 +12,50 @@ const items=[["undo","Annuler",Undo2],["redo","Rétablir",Redo2],["bold","Gras",
 export function PhoneFormat({active,execute,copy}:{active:boolean;copy:()=>Promise<void>;execute:(id:string)=>void}){
   const bar=useRef<HTMLDivElement>(null);
   const lens=useRef<HTMLDivElement>(null);
+  // docx-engine 0.22.0 handles non-Latin commits itself, but drops this
+  // exact subset at compositionend. Recheck before any engine upgrade.
+  useEffect(()=>{
+    const shell=bar.current?.parentElement;
+    if(!shell||!active)return;
+    let host:HTMLTextAreaElement|null=null;
+    const preview=shell.querySelector<HTMLElement>(".mw-composition");
+    function clear(){
+      host=null;
+      if(preview)preview.textContent="";
+    }
+    function start(event:CompositionEvent){
+      if(!(event.target instanceof HTMLTextAreaElement)||!event.target.matches("[data-v2-ime-host=true]"))return;
+      if(!matchMedia(phoneMedia).matches&&!/Android/i.test(navigator.userAgent))return;
+      host=event.target;
+    }
+    function update(event:CompositionEvent){
+      if(host&&host===event.target&&preview)preview.textContent=event.data;
+    }
+    // Bubble after the engine has closed its IME session. Never replay a
+    // partial composition, a cancelled edit or an event for another volume.
+    function end(event:CompositionEvent){
+      if(!host||host!==event.target)return;
+      const target=host;
+      clear();
+      if(event.defaultPrevented||document.activeElement!==target||
+         shell?.dataset.sessionActive!=="true"||shell.dataset.drawingActive==="true")return;
+      if(!/^[A-Za-z]+(?:[ '’-]+[A-Za-z]+)*$/.test(event.data.trim()))return;
+      target.dispatchEvent(new InputEvent("beforeinput",{
+        inputType:"insertText",data:event.data,bubbles:true,cancelable:true,composed:true
+      }));
+    }
+    shell.addEventListener("compositionstart",start,true);
+    shell.addEventListener("compositionupdate",update,true);
+    shell.addEventListener("compositionend",end);
+    shell.addEventListener("focusout",clear,true);
+    return ()=>{
+      clear();
+      shell.removeEventListener("compositionstart",start,true);
+      shell.removeEventListener("compositionupdate",update,true);
+      shell.removeEventListener("compositionend",end);
+      shell.removeEventListener("focusout",clear,true);
+    };
+  },[active]);
   const [reading,setReading]=useState(false);
   const [more,setMore]=useState(false);
   useEffect(()=>{
@@ -93,6 +137,7 @@ export function PhoneFormat({active,execute,copy}:{active:boolean;copy:()=>Promi
     </div>
     {more&&<div className="mw-copy"><button onPointerDown={e=>e.preventDefault()} onMouseDown={e=>e.preventDefault()} onClick={()=>void copy()}>Copier le texte</button>
       <button onClick={()=>setMore(false)}>Fermer</button></div>}
+    <div className="mw-composition" aria-hidden="true"/>
     <div aria-hidden="true" ref={lens} className="mw-lens" hidden={reading||!active}/>
   </>;
 }

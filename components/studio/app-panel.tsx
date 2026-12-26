@@ -95,7 +95,7 @@ export function AppPanel({open,show,secure}:{open:boolean;show:(v:boolean)=>void
     {next?.ready&&later!==next.id&&!open&&<Button className="fixed right-4 bottom-20 z-40 shadow-xl" onClick={()=>show(true)}>Mise à jour {next.version} disponible</Button>}
     <Dialog open={open} onOpenChange={v=>{if(!busy)show(v);}}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <DialogTitle>Mobile Experience Fix · {active?.version||"0.6.1"}</DialogTitle>
+        <DialogTitle>Mobile Input Fix · {active?.version||"0.6.2"}</DialogTitle>
         <DialogDescription>{online?"En ligne":"Sans connexion"} · {active?.ready?"Prêt hors ligne":"Accès hors ligne non confirmé"}</DialogDescription>
         {release&&<section><b>{next?"Nouvelle version : ":""}{release.name} {release.version} · {release.published}</b>
           <ul className="list-disc pl-5 text-sm">{release.changes.map(c=><li key={c}>{c}</li>)}</ul></section>}
